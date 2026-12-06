@@ -105,8 +105,77 @@ g = Guide(**draft().model_dump(), slug="x", app_name="X", composio={
     "toolkit": "x", "auth_modes": ["OAUTH2"], "managed": False, "redirect_uri": "https://backend.composio.dev/api/v1/auth-apps/add"})
 md = T.get_template("guide.md").render(g=g)
 heads = [l for l in md.splitlines() if l.startswith("## ")]
-assert heads == ["## Summary", "## Do you need your own app?", "## Before you start", "## Create the app", "## Permissions",
-                 "## Getting approved", "## Pitfalls", "## When you're stuck", "## Connect it to Composio", "## Sources and gaps"], heads
+assert heads == ["## Summary", "## Path to production", "## Do you need your own app?", "## Before you start", "## Create the app",
+                 "## Permissions", "## Getting approved", "## Pitfalls", "## When you're stuck", "## Configuration", "## Troubleshooting",
+                 "## Connect it to Composio", "## Sources and gaps"], heads
 assert "Yes: Composio doesn't provide an OAuth app for X" in md
+
+# semantic check: an unsupported verdict downgrades; "supported" needs a verbatim quote; out-of-range indexes are ignored
+from app.guide import apply_verdicts  # noqa: E402
+group = [Claim(text="Apps need review above 10 users", tag="sourced", source_url="https://d.x/a"),
+         Claim(text="Review takes 2 weeks", tag="sourced", source_url="https://d.x/a"),
+         Claim(text="Free to submit", tag="sourced", source_url="https://d.x/a")]
+page_text = "Apps used by more than 10 users\n  must pass review. Review usually takes about 2 weeks."
+n = apply_verdicts(group, [{"i": 0, "support": "supported", "quote": "Apps used by more than 10 users must pass review."},
+                           {"i": 1, "support": "supported", "quote": "a paraphrase not on the page"},
+                           {"i": 2, "support": "unsupported", "quote": "x"}, {"i": 9, "support": "unsupported"}], page_text)
+assert n == 1
+assert [(c.support, c.tag) for c in group] == [("supported", "sourced"), ("partial", "sourced"), ("unsupported", "uncertain")], group
+assert group[0].quote and not group[1].quote and not group[2].quote
+
+# readiness: stages, blockers and snippets derived from a saved guide
+import json  # noqa: E402
+from datetime import date  # noqa: E402
+from pathlib import Path  # noqa: E402
+from app import readiness as R  # noqa: E402
+lib = {p.stem.removeprefix("final-"): Guide.model_validate_json(p.read_text()) for p in Path("verification").glob("final-*.json")}
+gm, li = lib["gmail"], lib["linear"]
+assert "security" in {b["kind"] for b in R.blockers(gm)}, R.blockers(gm)
+assert R.stages(gm)[2]["status"] == "required" and R.stages(gm)[3]["blocked_by"]
+assert R.stages(li)[2]["status"] == "not needed", R.stages(li)[2]
+assert R.blockers(li) == [], [(b["kind"], [c.text[:60] for c in b["claims"]]) for b in R.blockers(li)]  # easy: nothing blocks launch
+assert "payment" not in {b["kind"] for g in lib.values() for b in R.blockers(g)}  # "Cost: Free" is not a payment blocker
+assert R.stages(lib["pipedrive"])[2]["time"] == "21 business days", R.stages(lib["pipedrive"])[2]
+assert R.stages(gm)[2]["time"] == "Varies"  # "2-3 business days ... several weeks": no single number
+assert "GMAIL_CLIENT_ID=" in R.env_example(gm) and gm.composio["redirect_uri"] in R.env_example(gm)
+assert R.freshness(li, date(2027, 6, 1))["level"] == "stale" and R.freshness(li, date(2026, 11, 1))["level"] == "fresh"
+for g in lib.values():  # every library guide renders on the web page and as Markdown
+    T.get_template("guide.md").render(g=g)
+    assert R.troubleshooting(g) and R.comparison(g)["rows"]
+
+# live-generated guides + full FastAPI app routes in isolated local storage
+import os  # noqa: E402
+import tempfile  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from app import main as M, pipeline as P  # noqa: E402
+
+live_lib = {p.stem.removeprefix("live-"): Guide.model_validate_json(p.read_text()) for p in Path("verification").glob("live-*.json")}
+assert {"github", "shopify"} <= set(live_lib), list(live_lib)
+for g in live_lib.values():
+    T.get_template("guide.md").render(g=g)
+    assert R.troubleshooting(g) and R.comparison(g)["rows"]
+
+old_dir, old_bucket = P.DATA_DIR, os.environ.pop("BUCKET", None)
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        P.DATA_DIR = Path(tmp)
+        with TestClient(M.app) as client:
+            home = client.get("/")
+            assert home.status_code == 200
+            for slug in list(lib) + list(live_lib):
+                assert slug in home.text, slug
+                assert client.get(f"/guides/{slug}").status_code == 200, slug
+                assert client.get(f"/guides/{slug}.md").status_code == 200, slug
+                env_res = client.get(f"/guides/{slug}/env")
+                assert env_res.status_code == 200 and "CLIENT_ID=" in env_res.text, slug
+            assert client.get("/verification").status_code == 200
+            assert client.get("/health").text == "ok"
+            for shot in Path("verification/shots").glob("*/*.png"):
+                res = client.get(f"/files/shots/{shot.parent.name}/{shot.name}")
+                assert res.status_code == 200 and res.content.startswith(b"\x89PNG"), shot
+finally:
+    P.DATA_DIR = old_dir
+    if old_bucket is not None:
+        os.environ["BUCKET"] = old_bucket
 
 print("ok")

@@ -142,4 +142,36 @@ We chose Flash for everything. A final library guide costs $0.12–0.16 in Gemin
 
 ## 5. Human setup attempt (Linear)
 
-The assignment asks for checks against real sources *or* setup attempts. Sections 1–3 cover the sources. A hands-on attempt needs a real Linear login, which the agents never do by design (section 3). It has **not been done yet**. The author plans to follow the Linear guide and record the results here.
+The assignment asks for checks against real sources *or* setup attempts. Sections 1–3 cover the sources. A hands-on attempt needs a real Linear login, which the agents never do by design (section 3). It has **not been done yet**.
+
+
+## 6. Live pipeline re-test (2026-12-06)
+
+A live run on **GitHub** (not in the library) with a free-tier Gemini key, to check the pipeline end to end.
+
+**What broke, and the fixes:**
+- **Composio's `BROWSER_TOOL` is retired.** Executing it returns HTTP 410 (`ToolRouterV2_ToolkitRetired`), and the portal explorer reported "browser tool retired" with no observations. Replaced by a local headless Chromium (`app/browser.py`) that only reads pages.
+- **Gemini rejected the tool schema** once code-only fields (`support`, `quote`, `checked_at`) were added to `Claim`: `""` is not allowed as an enum value. Those fields are now hidden from the schema the agents see.
+- **Free-tier quota.** `gemini-3.8-flash` allows 20 requests/day per project on the free tier, and a guide needs ~40. Rate-limit and overload errors weren't retried, so runs died. Added backoff retries and a model fallback chain.
+
+**What the final run showed:**
+- **Tested by the local browser:** `github.com/settings/developers` and `/settings/applications/new` redirect to `github.com/login`, which asks for "Username or email address" and "Password". Screenshots are saved with the guide.
+- **Semantic check on real pages:** it judged 5 sourced claims citing GitHub's "Creating an OAuth app" page:
+  - 2 partly supported, each shown with a verbatim quote;
+  - 3 not supported, downgraded to uncertain. We read the page and agree with all three: the client-secret step is documented on another page, the redirect URI comes from Composio rather than GitHub's docs, and "scopes aren't set in the form" is an inference the page doesn't state.
+- **Not good enough to call audited:** with the main model over quota, the lead writer ran on fallback models and kept only 2 setup steps of 7 findings. The guide is labelled with the models that actually answered and isn't marked Audited. Re-run it with a billed key.
+
+**Two more pipeline bugs found by live runs, fixed in the pipeline (no guide was hand-edited):**
+- **Steps cited the console page as their source.** In the regenerated GitHub guide, all 6 steps cited `github.com/settings/...`, which is behind a login, instead of the docs page the researcher had read, so the gate rightly left them uncertain. The setup prompt and the `Step` schema now separate `url` (where the step happens) from `source_url` (the docs page that describes it).
+- **The lead called the framework's built-in "general-purpose" helper** for a follow-up, despite the prompt. That helper had no retry or fallback, so one rate limit killed the Shopify run. It is now replaced by our own follow-up researcher with the same protection, evidence rules and budget.
+
+**Live guides produced on 2026-12-06** (free-tier key; each guide lists the models that actually answered):
+
+| Guide | Difficulty | Working / any customer | Claims (tested · sourced · uncertain) | Browser evidence |
+|---|---|---|---|---|
+| GitHub (regenerated) | easy | 10-15 min / immediate | 3 · 3 · 33 | 3 screenshots; settings pages redirect to a login wall |
+| Shopify | medium | 15-30 min / 2-4 weeks | 3 · 1 · 19 | 2 screenshots; Partner signup is self-serve, dashboard is behind a login |
+
+Both rate difficulty in line with the providers' public docs: GitHub OAuth apps need no review; Shopify needs a Partner account and review for protected customer data. Their low sourced counts come from the free-tier fallback models and, for GitHub, the step-citation bug above. Regenerate both with a billed key before relying on them.
+
+**Still not done:** no OAuth app was actually created on any provider. That needs the developer's own login, which the agents never use by design.

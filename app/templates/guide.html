@@ -4,13 +4,24 @@
 {% set you_steps = g.steps|selectattr("actor", "equalto", "you")|list %}
 {% set uncertain = claims(g)|selectattr("tag", "equalto", "uncertain")|list %}
 {% set filled = {"easy": 1, "medium": 2, "hard": 3}[g.difficulty] %}
+{% set fresh = R.freshness(g) %}
+{% set ev = R.evidence_summary(g) %}
+{% set found = R.blockers(g) %}
+{% set ho = R.handoff(g) %}
+{% set cmp = R.comparison(g) %}
 {% macro dot(x) -%}<span class="dot {{ x.tag }}" role="img" aria-label="{{ x.tag|capitalize }}" title="{{ x.tag|capitalize }}"></span>{%- endmacro %}
 {% macro source(x) -%}
   {%- if x.source_url %}<a class="src" href="{{ x.source_url }}" target="_blank" rel="noopener">{{ x.source_url|domain }}</a>
   {%- elif x.tag == "uncertain" %}<span class="src">not verified</span>{% endif -%}
 {%- endmacro %}
 {% macro claim(x, label=True) -%}
-<div class="claim">{{ dot(x) }}<div>{% if label and x.label %}<strong>{{ x.label }}.</strong> {% endif %}{{ x.text|ticks }} {{ source(x) }}</div></div>
+<div class="claim">{{ dot(x) }}<div>{% if label and x.label %}<strong>{{ x.label }}.</strong> {% endif %}{{ x.text|ticks }} {{ source(x) }}{{ support(x) }}</div></div>
+{%- endmacro %}
+{% macro support(x) -%}
+  {%- if x.support == "supported" %} <span class="sup ok" title="A second model pass found this on the cited page">✓ on page</span>
+  {%- elif x.support == "partial" %} <span class="sup part" title="The core fact is on the page; a detail is not">partly on page</span>
+  {%- elif x.support == "unsupported" %} <span class="sup no" title="Not found on the cited page">not on page</span>{% endif -%}
+  {%- if x.quote %}<details class="quote"><summary>quote</summary><q>{{ x.quote }}</q></details>{% endif -%}
 {%- endmacro %}
 {% macro panel(id, title, hint) -%}
 <details class="panel" id="{{ id }}"><summary><b>{{ title }}</b><span>{{ hint }}</span></summary><div class="body">{{ caller() }}</div></details>
@@ -20,6 +31,7 @@
   <button class="btn quiet" type="button" data-copy="">Copy link</button>
   <a class="btn quiet" href="/guides/{{ g.slug }}.md">Markdown</a>
   {% if g.trace_url %}<a class="btn quiet" href="{{ g.trace_url }}" target="_blank" rel="noopener">Research trace</a>{% endif %}
+  <form method="post" action="/guides/{{ g.slug }}/regenerate" style="display:inline" onsubmit="return confirm('Research {{ g.app_name }} again from scratch? It takes 3-5 minutes; this version stays up until the new one is saved.')"><button class="btn quiet" type="submit">Regenerate</button></form>
 {% endblock %}
 {% block head %}
 <style>
@@ -86,6 +98,47 @@ pre.code { background: var(--paper); border: 1px solid var(--line); border-radiu
 .checklist li { padding: 4px 0 4px 24px; position: relative; }
 .checklist li::before { content: ""; position: absolute; left: 0; top: 8px; width: 13px; height: 13px; border: 1.5px solid var(--ink-3); border-radius: 3px; }
 .split { font-size: 14px; color: var(--ink-2); margin: 4px 0; } .split b { color: var(--ink); }
+.fresh-badge { font-size: 12.5px; font-weight: 700; border-radius: 10px; padding: 1px 9px; margin-left: 4px; white-space: nowrap; }
+.fresh-badge.fresh { color: var(--tested); background: var(--tested-bg); } .fresh-badge.aging { color: var(--uncertain); background: var(--uncertain-bg); }
+.fresh-badge.stale, .fresh-badge.unknown { color: var(--hard); background: var(--hard-bg); }
+.evbar { display: flex; height: 8px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 6px 0 4px; max-width: 520px; }
+.evbar i { display: block; } .evbar .tested { background: var(--tested); } .evbar .sourced { background: var(--sourced); } .evbar .uncertain { background: var(--uncertain); }
+.evtext { font-size: 13px; color: var(--ink-3); margin: 0 0 18px; }
+.sup { font-size: 11.5px; font-weight: 700; border-radius: 8px; padding: 0 7px; margin-left: 4px; white-space: nowrap; }
+.sup.ok { color: var(--tested); background: var(--tested-bg); } .sup.part { color: var(--uncertain); background: var(--uncertain-bg); } .sup.no { color: var(--hard); background: var(--hard-bg); }
+details.quote { display: inline; font-size: 12.5px; } details.quote summary { display: inline; cursor: pointer; color: var(--ink-3); margin-left: 6px; }
+details.quote[open] q { display: block; margin: 4px 0 2px; padding: 6px 10px; border-left: 3px solid var(--line); color: var(--ink-2); font-style: italic; }
+.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 6px 0 12px; counter-reset: st; }
+.stage { position: relative; background: var(--card); border: 1px solid var(--line); padding: 12px 14px 12px; font-size: 13.5px; }
+.stage:first-child { border-radius: 12px 0 0 12px; } .stage:last-child { border-radius: 0 12px 12px 0; } .stage + .stage { border-left: 0; }
+.stage h4 { margin: 0 0 4px; font-size: 14px; display: flex; gap: 7px; align-items: center; }
+.stage h4::before { counter-increment: st; content: counter(st); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; background: var(--soft); color: var(--ink-2); flex: none; }
+.stage.done h4::before { content: "✓"; background: var(--tested); color: #fff; }
+.stage .tm { font-size: 17px; font-weight: 800; margin: 2px 0; }
+.stage .st { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 8px; padding: 0 7px; margin-bottom: 4px; }
+.st.required { color: var(--sourced); background: var(--sourced-bg); } .st.optional, .st.not-needed, .st.reachable { color: var(--tested); background: var(--tested-bg); }
+.st.gated-by-review { color: var(--hard); background: var(--hard-bg); }
+.stage p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; } .stage .by { color: var(--ink-3); font-size: 12.5px; }
+.blockers { display: grid; gap: 8px; margin: 10px 0 0; }
+.blocker { border: 1px solid var(--hard-line); background: var(--hard-bg); border-radius: 10px; padding: 9px 13px; font-size: 14px; }
+.blocker b { color: var(--hard); } .blocker .own { color: var(--ink-3); font-size: 12.5px; margin-left: 6px; }
+.blocker .claim { padding: 3px 0; border: 0; font-size: 13.5px; }
+.handoff { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 8px 0; }
+.handoff .card { padding: 14px 16px; } .handoff h4 { margin: 0 0 6px; font-size: 14px; } .handoff ul { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--ink-2); }
+.handoff li { margin: 3px 0; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); cursor: pointer; user-select: none; }
+.check input { width: 16px; height: 16px; accent-color: var(--tested); }
+.step.is-done .n { background: var(--tested); } .step.is-done .sh b { text-decoration: line-through; color: var(--ink-3); }
+.progress { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink-2); margin: -6px 0 16px; }
+.progress .bar { flex: 1; max-width: 260px; height: 6px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.progress .bar i { display: block; height: 100%; width: 0; background: var(--tested); transition: width .2s; }
+table.cmp { border-collapse: collapse; width: 100%; font-size: 14px; margin: 6px 0; } table.cmp th, table.cmp td { text-align: left; padding: 7px 6px; border-top: 1px solid var(--soft); vertical-align: top; }
+table.cmp th { color: var(--ink-3); font-weight: 600; font-size: 13px; }
+.trouble dt { font-weight: 700; margin-top: 10px; } .trouble dt code { font-size: 13.5px; } .trouble dd { margin: 2px 0 0 0; color: var(--ink-2); font-size: 14px; }
+.sidecheck { list-style: none; padding: 0; margin: 0; font-size: 14px; } .sidecheck li { padding: 3px 0; } .sidecheck label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.sidecheck input { accent-color: var(--tested); }
+@media (max-width: 900px) { .stages { grid-template-columns: 1fr 1fr; } .stage { border-radius: 0 !important; border-left: 1px solid var(--line) !important; } .handoff { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .stages { grid-template-columns: 1fr; } }
 footer.meta2 { margin-top: 34px; color: var(--ink-3); font-size: 13.5px; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; gap: 20px; } .side { position: static; order: -1; max-height: none; overflow: visible; } .side .prereqs { display: none; } }
 @media (max-width: 560px) { .field { flex-wrap: wrap; } .field .k { min-width: 0; width: 100%; } .panel summary { flex-direction: column; gap: 2px; } .panel summary span { text-align: left; padding-left: 18px; } }
@@ -95,14 +148,52 @@ footer.meta2 { margin-top: 34px; color: var(--ink-3); font-size: 13.5px; }
 <div class="layout">
 <article>
   <div class="title">{% if g.logo %}<img src="{{ g.logo }}" alt="">{% endif %}<h1>{{ g.app_name }}</h1></div>
-  <p class="meta">OAuth app setup guide, researched by agents on {{ g.generated_at[:10] }} in {{ g.seconds }} seconds.
-    {% if g.slug in audited %}A person also checked each sourced claim against its page (<a href="https://github.com/aravindsriraj/oauth-app-guides/blob/main/VERIFICATION.md" target="_blank" rel="noopener">audit</a>).
-    {% else %}Generated live and not yet checked by a person; the colored dots still show what the agents could back up.{% endif %}</p>
+  <p class="meta">OAuth app setup guide, researched by agents on {{ g.generated_at[:10] }} in {{ g.seconds }} seconds{% if g.model %} with {{ g.model }}{% endif %}.
+    {% if g.slug in audited %}A person also checked each sourced claim against its page (<a href="/verification" target="_blank" rel="noopener">audit</a>).
+    {% else %}Generated live and not yet checked by a person; the colored dots still show what the agents could back up.{% endif %}
+    <span class="fresh-badge {{ fresh.level }}" title="Last verified {{ fresh.date }}">{{ fresh.text }}{% if fresh.days is not none %} · {{ fresh.days }} days{% endif %}</span></p>
+  {% if ev.total %}<div class="evbar" role="img" aria-label="{{ ev.tested }} tested, {{ ev.sourced }} sourced, {{ ev.uncertain }} uncertain">
+    <i class="tested" style="width:{{ 100 * ev.tested / ev.total }}%"></i><i class="sourced" style="width:{{ 100 * ev.sourced / ev.total }}%"></i><i class="uncertain" style="width:{{ 100 * ev.uncertain / ev.total }}%"></i></div>
+  <p class="evtext">{{ ev.total }} claims: {{ ev.tested }} tested, {{ ev.sourced }} sourced, {{ ev.uncertain }} uncertain.
+    {% if ev.semantic %}Semantic check: {{ ev.support.supported }} found on the cited page, {{ ev.support.partial }} partly, {{ ev.support.unsupported }} not.{% else %}Semantic re-check not run on this version (it predates it); regenerate to add it.{% endif %}
+    Last verified {{ fresh.date or "unknown" }}.</p>{% endif %}
 
   <div class="verdict"><b>Do you need your own app?</b> {{ verdict(c, g.app_name) }}
     {% if g.own_app_reasons %}<details><summary>Reasons to have your own ({{ g.own_app_reasons|length }})</summary>
       {% for x in g.own_app_reasons %}{{ claim(x) }}{% endfor %}</details>{% endif %}
   </div>
+
+  <section class="steps-block" id="readiness" style="margin-top:20px">
+    <h2>Path to production</h2>
+    <p class="steps-sub">The four stages between nothing and "any customer can connect". Tick the steps below to track your progress; it's saved in this browser.</p>
+    <div class="stages">
+    {% for st in R.stages(g) %}
+      <div class="stage" data-stage="{{ st.key }}">
+        <h4>{{ st.title }}</h4>
+        <span class="st {{ st.status|replace(' ', '-') }}">{{ st.status|capitalize }}</span>
+        <div class="tm">{% if st.claim %}{{ dot(st.claim) }} {% endif %}{{ st.time }}</div>
+        <p>{{ st.what|truncate(230) }}</p>
+        <p class="by">{{ st.who }}</p>
+        {% if st.blocked_by %}<p class="by"><b style="color:var(--hard)">Blocked by:</b> {{ st.blocked_by|join(", ") }}</p>{% endif %}
+      </div>
+    {% endfor %}
+    </div>
+    {% if found %}<h3 style="font-size:15px;margin:16px 0 0">What can block or slow your launch</h3>
+    <div class="blockers">{% for b in found %}<div class="blocker"><b>{{ b.label }}</b><span class="own">cleared by {{ b.owner }}</span>
+      {% for x in b.claims %}{{ claim(x) }}{% endfor %}</div>{% endfor %}</div>
+    {% else %}<p class="muted">No launch blockers found: no review, caps, assessments or fees on the path.</p>{% endif %}
+  </section>
+
+  <section class="steps-block" id="handoff">
+    <h2>Who does what</h2>
+    <p class="steps-sub">Agents here only read public pages. Anything behind {{ g.app_name }}'s login, a review queue or a payment needs a person.</p>
+    <div class="handoff">
+      <div class="card"><h4><span class="who agent">Agent can do this</span></h4><ul>{% for a in ho.agent %}<li>{{ a }}</li>{% endfor %}</ul></div>
+      <div class="card"><h4><span class="who">You: needs your login</span></h4><ul>{% for s in ho.login %}<li>{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.label }} ↗</a>{% else %}{{ s.label }}{% endif %}</li>{% else %}<li>Nothing behind a login.</li>{% endfor %}</ul></div>
+      <div class="card"><h4><span class="who" style="color:var(--hard);border-color:var(--hard-line)">Human-only gates</span></h4><ul>{% for t, d in ho.human %}<li><b>{{ t }}.</b> {{ d }}</li>{% else %}<li>None found: no review, assessment or payment.</li>{% endfor %}</ul></div>
+    </div>
+    {% if ho.consoles %}<p class="muted">Developer console links: {% for c2 in ho.consoles %}<a href="{{ c2.url }}" target="_blank" rel="noopener">{{ c2.host }}{{ c2.url.split(c2.host, 1)[-1][:40] }}</a>{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+  </section>
 
   {% call panel("before", "Before you start", (g.prerequisites|length) ~ " requirements" ~ (" · what our browser saw" if g.observed or g.screenshots else "")) %}
     {{ claim(g.app_type) }}
@@ -116,11 +207,13 @@ footer.meta2 { margin-top: 34px; color: var(--ink-3); font-size: 13.5px; }
 
   <section class="steps-block" id="steps">
     <h2>Create the app</h2>
+    <div class="progress" aria-live="polite"><span class="bar"><i id="pbar"></i></span><span id="ptext">0 of {{ g.steps|length }} steps done</span>
+      <button class="btn quiet" type="button" id="preset">Reset</button></div>
     <p class="steps-sub">{{ g.steps|length }} steps, about {{ g.dev_time.label or "an hour" }}.{% if you_steps %} You do {{ "these" if not agent_steps else you_steps|length ~ " of them" }} in {{ g.app_name }}; an agent can't log in for you.{% endif %}</p>
     <ol class="steps">
     {% for s in g.steps %}
-      <li class="step"><span class="n">{{ loop.index }}</span>
-        <div class="sh"><b>{{ s.label or "Step " ~ loop.index }}</b><span class="who {{ s.actor }}">{{ "Agent can do this" if s.actor == "agent" else "You" }}</span>
+      <li class="step" data-step="{{ loop.index0 }}"><span class="n">{{ loop.index }}</span>
+        <div class="sh"><b>{{ s.label or "Step " ~ loop.index }}</b><label class="check"><input type="checkbox" data-key="step-{{ loop.index0 }}"> Done</label><span class="who {{ s.actor }}">{{ "Agent can do this" if s.actor == "agent" else "You" }}</span>
           {% if s.url %}<a class="open" href="{{ s.url }}" target="_blank" rel="noopener">Open page ↗</a>{% endif %}</div>
         <p>{{ s.text|ticks }}</p>
         {% for f in s.fields %}<div class="field"><span class="k">{{ f.label }}</span>
@@ -154,6 +247,26 @@ footer.meta2 { margin-top: 34px; color: var(--ink-3); font-size: 13.5px; }
 
 {{ g.email_body }}</pre>
     <button class="btn quiet" type="button" data-copy="Subject: {{ g.email_subject }}&#10;&#10;{{ g.email_body }}">Copy email</button>
+  {% endcall %}
+
+  {% call panel("config", "Configuration snippets", ".env.example · redirect URI · auth config code") %}
+    <h3>.env.example</h3>
+    <pre class="code"><code>{{ R.env_example(g) }}</code></pre>
+    <button class="btn quiet" type="button" data-copy="{{ R.env_example(g) }}">Copy</button> <a class="btn quiet" href="/guides/{{ g.slug }}/env">Download</a>
+    {% for sn in R.redirect_snippets(g) %}<h3>{{ sn.title }}</h3><pre class="code"><code>{{ sn.code }}</code></pre>
+    <button class="btn quiet" type="button" data-copy="{{ sn.code }}">Copy</button>{% endfor %}
+    <p class="muted">Values come from Composio's toolkit API (redirect URI, default scopes, authorize and token URLs). Secrets are left blank on purpose.</p>
+  {% endcall %}
+
+  {% call panel("trouble", "Troubleshooting", "common OAuth errors and fixes") %}
+    <dl class="trouble">{% for t in R.troubleshooting(g) %}<dt><code>{{ t.error }}</code></dt><dd>{{ t.why }} <b>Fix:</b> {{ t.fix }}</dd>{% endfor %}</dl>
+    <p class="muted">These are standard OAuth 2.0 failure modes (RFC 6749) filled in with {{ g.app_name }}'s values, not text from {{ g.app_name }}'s docs. Exact error codes vary by provider.</p>
+  {% endcall %}
+
+  {% call panel("compare", "Composio-managed app vs your own", "use Composio's today" if cmp.managed else "you need your own") %}
+    <p>{{ cmp.advice }}</p>
+    <table class="cmp"><tr><th></th><th>Composio-managed</th><th>Your own app</th></tr>
+    {% for k, a, b in cmp.rows %}<tr><th>{{ k }}</th><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</table>
   {% endcall %}
 
   {% call panel("composio", "Connect it to Composio", ("optional for now: Composio's app works today" if c and c.managed else "4 steps") if c and "OAUTH2" in c.auth_modes else "not available yet") %}
@@ -195,11 +308,32 @@ footer.meta2 { margin-top: 34px; color: var(--ink-3); font-size: 13.5px; }
     {% if g.flags %}<div class="warn" aria-label="Watch out for">{% for f in g.flags %}<span>{{ f }}</span>{% endfor %}</div>{% endif %}
   </div>
   {% if g.prerequisites %}<div class="card prereqs"><h3>Before you start</h3>
-    <ul class="checklist">{% for x in g.prerequisites %}<li>{{ x.label or x.text|truncate(60) }}</li>{% endfor %}</ul></div>{% endif %}
-  <div class="card"><h3>Who does what</h3>
-    <p class="split"><b>You:</b> {{ you_steps|length }} step{{ "s" if you_steps|length != 1 }} in {{ g.app_name }}</p>
-    <p class="split"><b>An agent:</b> {% for s in agent_steps %}{{ s.label or s.text|truncate(40) }}; {% endfor %}the Composio setup and the email to {{ g.app_name }} support</p></div>
+    <ul class="sidecheck">{% for x in g.prerequisites %}<li><label><input type="checkbox" data-key="pre-{{ loop.index0 }}"> {{ x.label or x.text|truncate(60) }}</label></li>{% endfor %}</ul></div>{% endif %}
   <div class="card legend"><span class="dot tested"></span>Tested: seen during research<br><span class="dot sourced"></span>Sourced: stated on the linked page<br><span class="dot uncertain"></span>Uncertain: check before relying on it</div>
 </aside>
 </div>
+<script>
+(() => {
+  const KEY = "oauth-guide:{{ g.slug }}:{{ g.generated_at }}";
+  let state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+  const boxes = [...document.querySelectorAll("input[data-key]")];
+  const steps = boxes.filter(b => b.dataset.key.startsWith("step-"));
+  function render() {
+    boxes.forEach(b => { b.checked = !!state[b.dataset.key]; b.closest(".step")?.classList.toggle("is-done", b.checked); });
+    const done = steps.filter(b => b.checked).length;
+    document.getElementById("pbar").style.width = (steps.length ? 100 * done / steps.length : 0) + "%";
+    document.getElementById("ptext").textContent = `${done} of ${steps.length} steps done`;
+    const created = steps.length && done === steps.length;
+    document.querySelector('[data-stage="created"]')?.classList.toggle("done", !!created);
+  }
+  boxes.forEach(b => b.addEventListener("change", () => {
+    state[b.dataset.key] = b.checked;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+    render();
+  }));
+  document.getElementById("preset").addEventListener("click", () => { state = {}; try { localStorage.removeItem(KEY); } catch {} render(); });
+  render();
+})();
+</script>
 {% endblock %}

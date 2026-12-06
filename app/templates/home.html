@@ -45,6 +45,7 @@ a.row:hover { border-color: var(--ink-3); }
   {% if try_apps %}<div class="try">Try one we haven't researched:
     {% for a in try_apps %}<form method="post" action="/generate"><input type="hidden" name="app" value="{{ a }}"><button type="submit">{{ a }}</button></form>{% endfor %}
   </div>{% endif %}
+  {% if missing %}<p class="running" style="background:var(--uncertain-bg)">Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</p>{% endif %}
   {% if active %}<p class="running">Agents are researching <strong>{{ active }}</strong> right now. <a href="/live/{{ active_slug }}">Watch live</a></p>{% endif %}
 </section>
 

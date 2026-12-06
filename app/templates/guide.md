@@ -17,6 +17,12 @@ Researched by agents on {{ g.generated_at[:10] }}. Tags: tested = seen during re
 **An agent can do:** {% for s in g.steps if s.actor == "agent" %}{{ s.label or s.text }}; {% endfor %}the Composio auth config and test connection; the email to support.
 **You take over for:** {% for s in g.steps if s.actor == "you" %}{{ s.label or s.text }}{{ "; " if not loop.last }}{% endfor %}.
 
+## Path to production
+
+{% for st in R.stages(g) %}{{ loop.index }}. **{{ st.title }}** ({{ st.status }}, {{ st.time }}): {{ st.what }} _Who:_ {{ st.who }}.{% if st.blocked_by %} _Blocked by:_ {{ st.blocked_by|join(", ") }}.{% endif %}
+{% endfor %}{% set found = R.blockers(g) %}{% if found %}
+**What can block your launch:** {% for b in found %}{{ b.label }} (cleared by {{ b.owner }}){{ "; " if not loop.last }}{% endfor %}.
+{% endif %}
 ## Do you need your own app?
 
 {{ verdict(c, g.app_name) }}
@@ -59,6 +65,18 @@ Researched by agents on {{ g.generated_at[:10] }}. Tags: tested = seen during re
 Subject: {{ g.email_subject }}
 
 {{ g.email_body }}
+
+## Configuration
+
+```bash
+{{ R.env_example(g) }}
+```
+
+## Troubleshooting
+
+{% for t in R.troubleshooting(g) %}- **`{{ t.error }}`**: {{ t.why }} Fix: {{ t.fix }}
+{% endfor %}
+_Standard OAuth 2.0 failure modes filled in with {{ g.app_name }}'s values, not text from its docs._
 
 ## Connect it to Composio
 

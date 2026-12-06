@@ -7,6 +7,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 Tag = Literal["tested", "sourced", "uncertain"]
 API = "https://backend.composio.dev/api"
@@ -17,7 +18,12 @@ class Claim(BaseModel):
     label: str = Field("", description="Short label, e.g. 'Verified domain', 'Typical wait'")
     text: str
     tag: Tag = Field(description="tested = observed by the browser this run; sourced = stated on source_url; uncertain = inferred or unsourced")
-    source_url: str = Field("", description="Exact URL fetched or cited this run; empty if none")
+    source_url: str = Field("", description="Exact URL of the page read this run that states this; for a step, the docs page describing it, not the console page; empty if none")
+    # filled by code after research, never by the research agents, so hidden from the schema the model sees
+    # (Gemini also rejects "" as an enum value in a tool schema)
+    support: SkipJsonSchema[str] = ""  # "", supported, partial or unsupported
+    quote: SkipJsonSchema[str] = ""
+    checked_at: SkipJsonSchema[str] = ""
 
 
 class Entry(BaseModel):
@@ -27,7 +33,7 @@ class Entry(BaseModel):
 
 class Step(Claim):
     actor: Literal["agent", "you"] = Field(description="agent only if it needs no login to the provider")
-    url: str = Field("", description="Direct link to the page where this step happens")
+    url: str = Field("", description="Direct link to the console page where this step happens (usually behind a login)")
     fields: list[Entry] = Field([], description="Form field -> what to enter")
 
 
@@ -102,7 +108,7 @@ def query_for(app_input: str) -> str:
     if "/" in s or ("." in s and " " not in s):
         host = urlparse(s if "//" in s else "//" + s).hostname or s
         labels = host.split(".")
-        # ponytail: drop the TLD, skip generic labels, take the last one left; a brand living in a subdomain resolves wrong
+        # drop the TLD, skip generic labels, take the last one left; a brand living in a subdomain resolves wrong
         kept = [p for p in labels[:-1] if p not in SKIP_LABELS] or labels
         s = kept[-1]
     return s
@@ -327,3 +333,43 @@ def apply_links(guide: GuideDraft, links: dict[str, int]) -> int:
         if c.source_url and links.get(c.source_url) in BROKEN and c.tag != "uncertain":
             c.tag, n = "uncertain", n + 1
     return n
+
+
+# ---------- semantic check (second pass, see agent.semantic_check) ----------
+
+def sourced_by_page(guide: GuideDraft) -> dict[str, list[Claim]]:
+    """Sourced claims grouped by the (normalised) page they cite: one judge call per page."""
+    out: dict[str, list[Claim]] = {}
+    for c in claims(guide):
+        if c.tag == "sourced" and c.source_url:
+            out.setdefault(norm(c.source_url), []).append(c)
+    return out
+
+
+def apply_verdicts(group: list[Claim], verdicts: list[dict], page: str) -> int:
+    """Record the judge's verdict on each claim; an unsupported claim becomes uncertain. A quote is kept only if it
+    really is on the page (the judge can paraphrase). Returns how many claims were downgraded."""
+    flat = re.sub(r"\s+", " ", page).lower()
+    n = 0
+    for v in verdicts:
+        i = v.get("i")
+        if not isinstance(i, int) or not 0 <= i < len(group):
+            continue
+        c, support = group[i], v.get("support")
+        if support not in ("supported", "partial", "unsupported"):
+            continue
+        quote = re.sub(r"\s+", " ", v.get("quote") or "").strip()[:240]
+        if support != "unsupported" and quote and quote.lower() not in flat:
+            quote = ""  # not verbatim: don't show it as evidence
+        if support == "supported" and not quote:
+            support = "partial"  # "supported" must come with a verbatim passage
+        c.support, c.quote = support, quote if support != "unsupported" else ""
+        if support == "unsupported":
+            c.tag, n = "uncertain", n + 1
+    return n
+
+
+def stamp(guide: GuideDraft, day: str) -> None:
+    """Date every claim with the day it was checked."""
+    for c in claims(guide):
+        c.checked_at = day

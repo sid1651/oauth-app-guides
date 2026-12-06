@@ -9,20 +9,34 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 
-from app import pipeline
+from app import pipeline, readiness
 from app.guide import claims, resolve, slugify, verdict
 
 app = FastAPI()
+NEEDED_KEYS = ("GEMINI_API_KEY", "COMPOSIO_API_KEY")
+
+
+def missing_keys() -> list[str]:
+    return [k for k in NEEDED_KEYS if not os.environ.get(k)]
+
+
+@app.on_event("startup")
+def startup():
+    n = pipeline.seed_library()
+    if n:
+        logging.warning("Seeded the local library with %d audited guides from verification/", n)
+    if missing_keys():
+        logging.warning("Live research is off until these are set in .env: %s", ", ".join(missing_keys()))
 T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
 T.env.filters["domain"] = lambda u: urlparse(u).netloc.removeprefix("www.")
 # agents write commands as `hs project upload`; show them as code (escaped first, so nothing else becomes HTML)
 T.env.filters["ticks"] = lambda s: Markup(re.sub(r"`([^`\n]{1,120})`", r"<code>\1</code>", str(escape(s))))
 AUDITED = {"linear", "slack", "hubspot", "gmail", "pipedrive"}  # checked claim by claim, see VERIFICATION.md
-T.env.globals.update(verdict=verdict, claims=claims, audited=AUDITED)
+T.env.globals.update(verdict=verdict, claims=claims, audited=AUDITED, R=readiness)
 DAILY_CAP = int(os.environ.get("DAILY_CAP", "30"))
 RUNS: dict[str, dict] = {}   # slug -> {"name", "events", "done", "started", "task"}; one instance, so memory is the truth
 ACTIVE: str | None = None    # slug of the one live run allowed at a time
@@ -41,18 +55,35 @@ def home(request: Request):
     guides = sorted(pipeline.list_guides(), key=lambda g: (ORDER[g.difficulty], g.app_name.lower()))
     have = {g.slug for g in guides}
     try_apps = [a for a in TRY if slugify(a) not in have][:3]
-    return page(request, "home.html", guides=guides, try_apps=try_apps,
+    return page(request, "home.html", guides=guides, try_apps=try_apps, missing=missing_keys(),
                 active=ACTIVE and RUNS.get(ACTIVE, {}).get("name"), active_slug=ACTIVE)
 
 
 @app.post("/generate")
 async def generate(request: Request, app_input: str = Form(alias="app")):
     """Start a live run, unless the input is bad, the guide already exists, a run is going, or today's cap is used up."""
+    return await start(request, app_input, force=False)
+
+
+@app.post("/guides/{slug}/regenerate")
+async def regenerate(request: Request, slug: str):
+    """Research a saved guide again (provider docs change). The old guide stays up until the new one is saved."""
+    g = await asyncio.to_thread(pipeline.load_guide, slugify(slug))
+    if not g:
+        return page(request, "message.html", 404, title="Guide not found", text="Generate it from the home page.")
+    return await start(request, g.app_name if g.composio else (g.website or g.app_name), force=True)
+
+
+async def start(request: Request, app_input: str, force: bool):
     global ACTIVE
     query = app_input.strip()
     if not query or len(query) > 80 or not re.fullmatch(r"[\w .:/&+\-]+", query):
         return page(request, "message.html", 400, title="Try another name",
                     text="Enter an app name or website, up to 80 characters.")
+    if missing_keys():
+        return page(request, "message.html", 503, title="Live research is not set up",
+                    text=f"Add {' and '.join(missing_keys())} to the .env file and restart the server. "
+                         "The library guides work without them.", link="/", link_text="Back to the library")
     async with httpx.AsyncClient(timeout=15) as client:
         facts = await resolve(query, client)
     name, slug = pipeline.name_and_slug(query, facts)
@@ -60,7 +91,7 @@ async def generate(request: Request, app_input: str = Form(alias="app")):
         return page(request, "message.html", 400, title="Try another name", text="That name has no letters or digits.")
     if slug in RUNS and not RUNS[slug]["done"]:
         return RedirectResponse(f"/live/{slug}", 303)
-    if await asyncio.to_thread(pipeline.load_guide, slug):
+    if not force and await asyncio.to_thread(pipeline.load_guide, slug):
         return RedirectResponse(f"/guides/{slug}", 303)
     if ACTIVE:
         return page(request, "message.html", 429, title="One guide at a time",
@@ -78,7 +109,7 @@ async def generate(request: Request, app_input: str = Form(alias="app")):
             await pipeline.run(query, run["events"].append, facts)
         except Exception as e:  # the page must always learn the run ended
             logging.exception("guide run for %s failed", name)
-            run["events"].append({"kind": "error", "text": f"The run failed ({type(e).__name__}). Try again in a minute."})
+            run["events"].append({"kind": "error", "text": f"The run failed ({type(e).__name__}: {str(e)[:160]}). Try again in a minute."})
         finally:
             run["done"], ACTIVE = True, None
 
@@ -131,6 +162,31 @@ def guide(request: Request, name: str):
     if md:
         return PlainTextResponse(T.get_template("guide.md").render(g=g), media_type="text/markdown; charset=utf-8")
     return page(request, "guide.html", g=g)
+
+
+@app.get("/files/{path:path}")
+def files(path: str):
+    """Screenshots and icons saved in local mode."""
+    try:
+        p = pipeline._local(path)
+    except ValueError:
+        return PlainTextResponse("", 404)
+    return FileResponse(p) if pipeline.local_mode() and p.is_file() else PlainTextResponse("", 404)
+
+
+@app.get("/verification", response_class=PlainTextResponse)
+def verification():
+    """How the library was audited (VERIFICATION.md), so the "Audited" badge links to something in this deployment."""
+    return PlainTextResponse((pipeline.ROOT / "VERIFICATION.md").read_text(), media_type="text/markdown; charset=utf-8")
+
+
+@app.get("/guides/{name}/env")
+def env_file(name: str):
+    """The guide's .env.example as a download."""
+    g = pipeline.load_guide(slugify(name))
+    if not g:
+        return PlainTextResponse("", 404)
+    return PlainTextResponse(readiness.env_example(g) + "\n", headers={"Content-Disposition": f'attachment; filename="{g.slug}.env.example"'})
 
 
 @app.get("/health")  # not /healthz: Cloud Run reserves paths ending in "z"

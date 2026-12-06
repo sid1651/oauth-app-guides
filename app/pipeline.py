@@ -7,59 +7,119 @@ import sys
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 
-import httpx
-from google.cloud import storage
-from langchain_core.tracers.langchain import wait_for_all_tracers
-from langsmith import Client
+from dotenv import load_dotenv
 
-from app.agent import MODEL, Ctx, build
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")  # before app.agent reads MODEL
+
+import httpx  # noqa: E402
+from langchain_core.tracers.langchain import wait_for_all_tracers  # noqa: E402
+from langsmith import Client  # noqa: E402
+
+from app.agent import MODEL, Ctx, build, semantic_check  # noqa: E402
 from app.guide import (BROKEN, PROBE_TEXT, UA, Claim, Entry, Guide, GuideDraft, apply_links, check_links, claims, gate,
-                       icon_links, probe_authorize, query_for, resolve, slugify)
+                       icon_links, probe_authorize, query_for, resolve, slugify, stamp)
 
-# ---------- storage (one GCS bucket) ----------
+# ---------- storage: a GCS bucket when BUCKET is set, else a local folder (./data) ----------
+# Local mode lets anyone clone and run the app with no Google Cloud account; Cloud Run sets BUCKET.
 
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")
 _bucket = None
+
+
+def local_mode() -> bool:
+    return not os.environ.get("BUCKET")
 
 
 def bucket():
     """The guides bucket, created on first use so importing this module needs no cloud credentials."""
     global _bucket
     if _bucket is None:
+        from google.cloud import storage  # only needed in cloud mode
         _bucket = storage.Client(project=os.environ.get("GOOGLE_CLOUD_PROJECT")).bucket(os.environ["BUCKET"])
     return _bucket
 
 
+def _local(path: str) -> Path:
+    """A path inside DATA_DIR; refuses anything that would escape it."""
+    p = (DATA_DIR / path).resolve()
+    if not p.is_relative_to(DATA_DIR.resolve()):
+        raise ValueError(f"bad storage path {path}")
+    return p
+
+
+def put(path: str, data: bytes, content_type: str) -> str:
+    """Store bytes; returns the public URL (served by /files/... in local mode)."""
+    if local_mode():
+        p = _local(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        return f"/files/{path}"
+    blob = bucket().blob(path)
+    blob.upload_from_string(data, content_type=content_type)
+    return blob.public_url
+
+
+def get(path: str) -> bytes | None:
+    if local_mode():
+        p = _local(path)
+        return p.read_bytes() if p.is_file() else None
+    b = bucket().blob(path)
+    return b.download_as_bytes() if b.exists() else None
+
+
+def list_prefix(prefix: str) -> list[bytes]:
+    if local_mode():
+        d = _local(prefix)
+        return [p.read_bytes() for p in sorted(d.glob("*.json"))] if d.is_dir() else []
+    return [b.download_as_bytes() for b in bucket().list_blobs(prefix=prefix)]
+
+
+def seed_library() -> int:
+    """Local mode only: copy the audited guides (final-*) and the live-generated ones (live-*, with their screenshots) from
+    verification/ into an empty library so the app is useful before any API key is set. Returns how many were copied."""
+    if not local_mode() or list_prefix("guides/"):
+        return 0
+    n = 0
+    for f in sorted((ROOT / "verification").glob("final-*.json")) + sorted((ROOT / "verification").glob("live-*.json")):
+        g = Guide.model_validate_json(f.read_text())
+        save_guide(g)
+        n += 1
+    for shot in (ROOT / "verification" / "shots").glob("*/*.png"):  # screenshots the live guides point at (/files/shots/...)
+        put(f"shots/{shot.parent.name}/{shot.name}", shot.read_bytes(), "image/png")
+    return n
+
+
 def save_guide(g: Guide):
-    bucket().blob(f"guides/{g.slug}.json").upload_from_string(g.model_dump_json(), content_type="application/json")
+    put(f"guides/{g.slug}.json", g.model_dump_json().encode(), "application/json")
 
 
 def load_guide(slug: str) -> Guide | None:
-    b = bucket().blob(f"guides/{slug}.json")
-    return Guide.model_validate_json(b.download_as_bytes()) if b.exists() else None
+    raw = get(f"guides/{slug}.json")
+    return Guide.model_validate_json(raw) if raw else None
 
 
 def list_guides() -> list[Guide]:
     """Every saved guide, for the home page."""
-    # ponytail: downloads every guide per home-page view; write an index.json when the library nears 100
-    return [Guide.model_validate_json(b.download_as_bytes()) for b in bucket().list_blobs(prefix="guides/")]
+    # downloads every guide per home-page view; write an index.json when the library nears 100
+    return [Guide.model_validate_json(raw) for raw in list_prefix("guides/")]
 
 
 def save_image(src: str, path: str) -> str:
-    """Copy an image into our bucket so the guide doesn't depend on someone else's link staying up. Returns its public URL."""
+    """Copy an image into our storage so the guide doesn't depend on someone else's link staying up. Returns its public URL."""
     r = httpx.get(src, timeout=20, follow_redirects=True, headers=UA).raise_for_status()
     kind = r.headers.get("content-type", "").split(";")[0]
     if not kind.startswith("image/") or not r.content:
         raise ValueError(f"{src} is not an image ({kind or 'no content type'})")
-    blob = bucket().blob(path)
-    blob.upload_from_string(r.content, content_type=kind)
-    return blob.public_url
+    return put(path, r.content, kind)
 
 
-def upload_shot(src: str, slug: str) -> str:
-    """A browser screenshot, since the browser service's links may expire."""
-    return save_image(src, f"shots/{slug}/{uuid.uuid4().hex[:8]}.png")
+def upload_shot(png: bytes, slug: str) -> str:
+    """A screenshot from the local browser, saved with the guide."""
+    return put(f"shots/{slug}/{uuid.uuid4().hex[:8]}.png", png, "image/png")
 
 
 def icon_pages(website: str, guide: Guide) -> list[str]:
@@ -86,11 +146,11 @@ async def icon_for(pages: list[str], slug: str) -> str:
 
 def take_daily_slot(cap: int) -> bool:
     """Daily live-run counter. Safe without locking because the service runs one instance, one run at a time."""
-    b = bucket().blob(f"usage/{datetime.now(timezone.utc):%Y-%m-%d}.txt")
-    n = int(b.download_as_text()) if b.exists() else 0
+    path = f"usage/{datetime.now(timezone.utc):%Y-%m-%d}.txt"
+    n = int(get(path) or b"0")
     if n >= cap:
         return False
-    b.upload_from_string(str(n + 1))
+    put(path, str(n + 1).encode(), "text/plain")
     return True
 
 
@@ -100,7 +160,7 @@ def share_trace(run_id: uuid.UUID) -> str:
     """Make the run's LangSmith trace public and return its link; empty if tracing is off or sharing fails."""
     try:
         wait_for_all_tracers()
-        # ponytail: share_run is deprecated (removed after Jan 2027); runs.share.create needs session + trace ids
+        # share_run is deprecated (removed after Jan 2027); runs.share.create needs session + trace ids
         return Client().share_run(run_id)
     except Exception:
         return ""
@@ -129,17 +189,19 @@ async def run(app_input: str, emit, facts: dict | None) -> Guide | None:
     checks, website = await plain_checks(app_input, name, facts, line)
     ctx = Ctx(name=name, facts=toolkit, checks=checks, emit=emit, upload=lambda u: upload_shot(u, slug))
     ctx.seen.update({u: "" for u in [website, toolkit.get("authorize_url", ""), COMPOSIO_DOCS] if u})
-    draft, observed, run_id = await research(build(ctx), name, line)
+    models_used: set[str] = set()
+    draft, observed, run_id = await research(build(ctx), name, line, models_used)
     if draft is None:
         emit({"kind": "error", "text": "The agents did not produce a guide. Try again in a minute."})
         return None
 
     guide = Guide(**draft.model_dump(), slug=slug, app_name=name, website=website, logo=toolkit.get("logo", ""), composio=toolkit,
-                  checks=checks, observed=observed, model=MODEL,
+                  checks=checks, observed=observed, model=", ".join(sorted(models_used)) or MODEL,
                   screenshots=[Entry(label=page, value=ours) for ours, page in ctx.shots.items()])
     await enforce_evidence(guide, ctx, line)
     guide.logo = guide.logo or await icon_for(icon_pages(website, guide), slug)  # no Composio logo: the site's own icon
     guide.generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp(guide, guide.generated_at[:10])
     guide.seconds = int(time.time() - t0)
     guide.trace_url = await asyncio.to_thread(share_trace, run_id)
     await asyncio.to_thread(save_guide, guide)
@@ -151,6 +213,7 @@ async def enforce_evidence(guide: Guide, ctx: Ctx, line) -> None:
     """The evidence gate, then a check of every cited link."""
     downgraded = gate(guide, ctx.seen, ctx.browsed, ctx.facts.get("redirect_uri", ""))
     line(f"Evidence check: {downgraded} claim(s) downgraded (source not read this run, or a number not on the cited page)")
+    await semantic_check(guide, ctx.seen, line)
     async with httpx.AsyncClient() as client:
         urls = {c.source_url for c in claims(guide) if c.source_url} | {s.url for s in guide.steps if s.url}
         guide.links = await check_links(urls, client)
@@ -190,7 +253,7 @@ def website_for(app_input: str, facts: dict) -> str:
     return site if not site or site.startswith("http") else "https://" + site
 
 
-async def research(agent, name: str, line) -> tuple[GuideDraft | None, list[Claim], uuid.UUID]:
+async def research(agent, name: str, line, models: set[str] | None = None) -> tuple[GuideDraft | None, list[Claim], uuid.UUID]:
     """Stream the agent team, reporting progress. Returns the draft guide, the browser's observations and the trace id."""
     run_id = uuid.uuid4()
     config = {"run_id": run_id, "run_name": f"guide: {name}", "recursion_limit": 120}
@@ -202,6 +265,12 @@ async def research(agent, name: str, line) -> tuple[GuideDraft | None, list[Clai
         async with asyncio.timeout(540):  # well inside Cloud Run's 900s request timeout
             async for ns, update in agent.astream({"messages": [{"role": "user", "content": f"Write the OAuth app setup guide for {name}."}]},
                                                   config=config, stream_mode="updates", subgraphs=True):
+                if models is not None:  # which models actually answered (fallbacks take over when MODEL is rate-limited)
+                    for changed in (update or {}).values():
+                        for m in (changed.get("messages") or []) if isinstance(changed, dict) else []:
+                            name_ = (getattr(m, "response_metadata", None) or {}).get("model_name")
+                            if name_ and getattr(m, "type", "") == "ai":
+                                models.add(name_.removeprefix("models/"))
                 if ns:  # inside a specialist; its tools report their own progress
                     continue
                 for changed in (update or {}).values():  # each update maps a graph node to the state it changed

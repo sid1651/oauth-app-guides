@@ -4,24 +4,43 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Literal
 
 import httpx
 from composio import Composio, SESSION_PRESET_DIRECT_TOOLS
 from deepagents import create_deep_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware, ModelRetryMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import (ModelCallLimitMiddleware, ModelFallbackMiddleware, ModelRetryMiddleware,
+                                         ToolCallLimitMiddleware)
 from langchain.agents.structured_output import ToolStrategy
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_google_genai.chat_models import GoogleInvalidRequestError
+from langchain_google_genai.chat_models import GoogleAPIError, GoogleInvalidRequestError, GoogleRateLimitError
 
-from app.guide import BROKEN, ApprovalFindings, Claim, GuideDraft, PortalFindings, SetupFindings, check_links
+from pydantic import BaseModel, Field
+
+from app import browser
+from app.guide import (BROKEN, ApprovalFindings, Claim, GuideDraft, PortalFindings, SetupFindings, apply_verdicts, check_links,
+                       norm, sourced_by_page)
 
 MODEL = os.environ.get("MODEL", "gemini-3.8-flash")  # won a Flash-vs-Pro comparison on Gmail (VERIFICATION.md)
 PAGE_CHARS = 12000  # how much of a page an agent sees, and what the evidence gate checks against
-# Gemini occasionally rejects a valid call with 400 INVALID_ARGUMENT; the same call then succeeds. Retry it,
-# and if it keeps failing let that agent continue with an error note instead of killing the whole run.
-RETRY = ModelRetryMiddleware(max_retries=2, retry_on=(GoogleInvalidRequestError,), on_failure="continue")
+# Fallback models, tried in order when MODEL is rate-limited or overloaded (429/503). A free-tier Gemini key allows only
+# 20 requests per day per model and one guide takes ~40 calls, so the chain is what lets a free key finish a guide; each
+# model has its own daily quota. With billing on, the fallbacks are rarely used. Set FALLBACK_MODELS= (empty) to disable.
+FALLBACK_MODELS = [m.strip() for m in os.environ.get(
+    "FALLBACK_MODELS", "gemini-3-flash-preview,gemini-2.5-flash,gemini-3.1-flash-lite,gemini-flash-lite-latest").split(",") if m.strip() and m.strip() != MODEL]
+# Gemini occasionally rejects a valid call with 400 INVALID_ARGUMENT; the same call then succeeds. Rate limits and overloads
+# also pass. Retry all three with backoff (5s, 10s, 20s, 40s), and if a call keeps failing let that agent continue with an
+# error note instead of killing the whole run.
+RETRY = ModelRetryMiddleware(max_retries=4, retry_on=(GoogleInvalidRequestError, GoogleRateLimitError, GoogleAPIError),
+                             on_failure="continue", initial_delay=5, max_delay=60)
+
+
+def resilience() -> list:
+    """Retry outermost; inside each attempt, try MODEL and then the fallback model."""
+    if not FALLBACK_MODELS:
+        return [RETRY]
+    return [RETRY, ModelFallbackMiddleware(*(ChatGoogleGenerativeAI(model=m, max_retries=1) for m in FALLBACK_MODELS))]
 
 
 @dataclass
@@ -31,19 +50,19 @@ class Ctx:
     facts: dict
     checks: list[Claim]
     emit: Callable[[dict], None]
-    upload: Callable[[str], str]          # remote screenshot url -> our public url
+    upload: Callable[[bytes], str]        # screenshot png -> our public url
     seen: dict[str, str] = field(default_factory=dict)  # url read or returned by search -> text seen there
     browsed: set[str] = field(default_factory=set)   # urls the browser actually opened
     shots: dict[str, str] = field(default_factory=dict)  # our screenshot url -> page it shows
 
 
 def _session():
-    """A Composio session with exactly the tools the agents use (direct-tools preset: no tool search or auth prompts)."""
+    """A Composio session with exactly the tools the agents use (direct-tools preset: no tool search or auth prompts).
+    The browser is local (app/browser.py): Composio retired BROWSER_TOOL (HTTP 410 since its 20261111 version)."""
     return Composio().sessions.create(
         user_id="oauth-guide-bot", session_preset=SESSION_PRESET_DIRECT_TOOLS,
-        toolkits=["composio_search", "browser_tool"],
-        tools={"composio_search": ["COMPOSIO_SEARCH_WEB", "COMPOSIO_SEARCH_FETCH_URL_CONTENT"],
-               "browser_tool": ["BROWSER_TOOL_CREATE_TASK", "BROWSER_TOOL_WATCH_TASK", "BROWSER_TOOL_STOP_TASK"]})
+        toolkits=["composio_search"],
+        tools={"composio_search": ["COMPOSIO_SEARCH_WEB", "COMPOSIO_SEARCH_FETCH_URL_CONTENT"]})
 
 
 def _tools(ctx: Ctx, session, who: str):
@@ -91,39 +110,27 @@ def _tools(ctx: Ctx, session, who: str):
         return f"URL: {url}\n\n{text[:PAGE_CHARS]}"
 
     @tool
-    async def browse(task: str, start_url: str) -> str:
-        """Open a public page in a real browser and do a short look-around task, e.g. 'find the developer signup and
-        report what it asks for'. Returns what was observed and the URLs visited."""
-        say("opening browser at", start_url)
-        safety = ("Rules: only look at public pages. Never sign up, log in, submit forms or enter any data. "
-                  "Stop when you reach a login or signup form and report what it asks for. Task: ")
+    async def browse(url: str) -> str:
+        """Open one public page in a real (headless) browser and report what a visitor sees: where it ended up (a redirect
+        to a login wall shows here), the title, any form fields, the visible text, and the links worth following. It only
+        looks: it never clicks, types or submits. To follow a link, call browse again with that link's URL."""
+        say("opening browser at", url)
         try:
-            created = await call_tool("BROWSER_TOOL_CREATE_TASK", {"task": safety + task, "startUrl": start_url})
-            task_id, steps, deadline = created["watch_task_id"], [], time.monotonic() + 90
-            # poll every 3s until the browser task ends, reporting each new step; stop it after 90s
-            while time.monotonic() < deadline:
-                await asyncio.sleep(3)
-                progress = await call_tool("BROWSER_TOOL_WATCH_TASK", {"taskId": task_id})
-                for step in (progress.get("steps") or [])[len(steps):]:
-                    say(f"browser step {step.get('number', len(steps) + 1)}", step.get("url", ""))
-                steps = progress.get("steps") or steps
-                if str(progress.get("status", "")).lower() in ("finished", "failed", "stopped"):
-                    break
-            else:
-                await call_tool("BROWSER_TOOL_STOP_TASK", {"taskId": task_id})
-                progress["output"] = (progress.get("output") or "") + " (stopped after 90s)"
+            v = await browser.view(url)
         except Exception as e:
-            return f"browser failed: {e}"
-        visited = sorted({step["url"] for step in steps if step.get("url")})
-        ctx.browsed.update(visited)
-        for step in [s for s in steps if s.get("screenshotUrl")][-2:]:  # keep the last two for the guide's gallery
+            return f"browser failed: {type(e).__name__}: {str(e)[:200]}"
+        out = v.summary()
+        ctx.browsed.update(out["visited"])
+        ctx.seen[v.final_url] = v.text[:PAGE_CHARS]  # what the browser saw also backs "sourced" claims
+        say(f"browser: {'login wall' if v.login_wall else 'page loaded'} (HTTP {v.status}), {len(v.fields)} form field(s)", v.final_url)
+        if v.screenshot:
             try:
-                ours = await asyncio.to_thread(ctx.upload, step["screenshotUrl"])
-                ctx.shots[ours] = step.get("url", "")
-                ctx.emit({"kind": "shot", "who": who, "url": ours, "page": step.get("url", "")})  # live page shows it
+                ours = await asyncio.to_thread(ctx.upload, v.screenshot)
+                ctx.shots[ours] = v.final_url
+                ctx.emit({"kind": "shot", "who": who, "url": ours, "page": v.final_url})  # live page shows it
             except Exception:
                 pass  # a missing screenshot shouldn't fail the research
-        return json.dumps({"success": progress.get("isSuccess"), "observed": progress.get("output") or "", "visited": visited})
+        return json.dumps(out)
 
     return web_search, read_page, browse
 
@@ -142,7 +149,7 @@ You research how to create the OAuth app on {app}'s developer platform. From off
 - which kind of app to create (e.g. public vs private, marketplace vs custom) and why;
 - the developer console URL (portal_url);
 - prerequisites: account type, separate developer account, paid plan or partner program, verified domain, privacy policy and terms URLs, logo, support email, demo video;
-- ordered steps from signing in to the console until you have a client ID and secret (plus submitting for review if required). For each step: the direct page link, and in fields only the form fields the docs show for that page, with what to enter (redirect URL = the ground-truth redirect URI; scopes only if the form has a scopes field). If the provider takes scopes in the authorization request instead of the form, say so in a pitfall: Composio sends them. Do not include Composio steps;
+- ordered steps from signing in to the console until you have a client ID and secret (plus submitting for review if required). For each step: url = the console page where the step happens (it is behind a login, so it can't be a source); source_url = the docs page you read with read_page that describes the step, tagged "sourced" (never the console URL); and in fields only the form fields the docs show for that page, with what to enter (redirect URL = the ground-truth redirect URI; scopes only if the form has a scopes field). If the provider takes scopes in the authorization request instead of the form, say so in a pitfall: Composio sends them. Do not include Composio steps;
 - pitfalls (things that silently break setup) and where to get help.
 A step's actor is "agent" only if it needs no login to {app} (drafting text, preparing values); otherwise "you"."""
 
@@ -154,12 +161,17 @@ You research what stands between a working {app} OAuth app and one that any cust
 - pitfalls specific to review."""
 
 PORTAL = """
-You look at {app}'s public developer pages in a real browser, as a developer starting out would. Use browse at most 2 times:
-first on the developer portal or docs landing page, then on the developer signup or 'create app' entry point if one is linked.
+You look at {app}'s public developer pages in a real browser, as a developer starting out would. Use browse at most 3 times:
+first on the developer portal or docs landing page, then follow the developer signup or 'create app' link it lists (or the
+console URL), and once more only if that adds something. The browser only looks; it never signs up or logs in.
 Find out: whether developer signup is self-serve or 'contact sales'; whether it asks for a credit card or a paid plan; whether a separate developer account exists; where app creation starts.
 Split what you report:
-- observations: only what the browser itself experienced (the signup form asked for X, the console URL redirected to a login wall, a pricing gate appeared). Tag "tested", source_url = a URL from that browse call's "visited" list.
+- observations: only what the browser itself experienced (the page's form asked for X, the console URL redirected to a login wall, a pricing gate appeared). Tag "tested", source_url = the "final_url" (or "requested") of that browse call.
 - stated: what the pages say (requirements, policies, docs text). Tag "sourced", never "tested"."""
+
+FOLLOW_UP = """
+You answer one follow-up question from the lead researcher about {app}, using web_search and read_page on official docs.
+Reply with short findings, each with its source_url and tag (sourced only for pages you read or search results whose snippet states it)."""
 
 LEAD = """
 You are the lead researcher. You write a setup guide a developer can follow and share without help.
@@ -188,7 +200,7 @@ BUDGET = "\nBudget: at most 3 web_search and 4 read_page calls, then give your a
 def build(ctx: Ctx):
     """The lead writer and its three specialists. Every prompt starts with the app's ground truth and ends with RULES."""
     session = _session()
-    model = ChatGoogleGenerativeAI(model=MODEL, max_retries=3)
+    model = ChatGoogleGenerativeAI(model=MODEL, max_retries=1)  # the middleware retries with backoff
     c = ctx.facts
     ground = json.dumps({k: c.get(k) for k in ("toolkit", "auth_modes", "managed", "redirect_uri", "default_scopes",
                                                "authorize_url", "token_url", "app_url")} if c else {"composio_toolkit": None}, indent=1)
@@ -201,21 +213,88 @@ def build(ctx: Ctx):
     s_search, s_read, _ = _tools(ctx, session, "setup researcher")
     a_search, a_read, _ = _tools(ctx, session, "approval researcher")
     _, _, p_browse = _tools(ctx, session, "portal explorer")
+    f_search, f_read, _ = _tools(ctx, session, "follow-up researcher")
     subagents = [
         {"name": "setup-researcher", "model": model,
          "description": "Finds from official docs how to create an OAuth app on {app}: app type, console URL, ordered steps with field values, prerequisites, pitfalls, support.".format(app=ctx.name),
          "system_prompt": prompt(SETUP) + BUDGET, "tools": [s_search, s_read],
-         "response_format": ToolStrategy(SetupFindings), "middleware": [RETRY, ModelCallLimitMiddleware(run_limit=12)]},
+         "response_format": ToolStrategy(SetupFindings), "middleware": [*resilience(), ModelCallLimitMiddleware(run_limit=12)]},
         {"name": "approval-researcher", "model": model,
          "description": "Finds what it takes for a {app} OAuth app to be usable by any customer: which scopes trigger review, review process, waits, costs, rejection reasons, limits before approval.".format(app=ctx.name),
          "system_prompt": prompt(APPROVAL) + BUDGET, "tools": [a_search, a_read],
-         "response_format": ToolStrategy(ApprovalFindings), "middleware": [RETRY, ModelCallLimitMiddleware(run_limit=12)]},
+         "response_format": ToolStrategy(ApprovalFindings), "middleware": [*resilience(), ModelCallLimitMiddleware(run_limit=12)]},
         {"name": "portal-explorer", "model": model,
-         "description": "Uses a real browser on {app}'s public developer pages: is signup self-serve, is a credit card or paid plan needed, where app creation starts; takes screenshots.".format(app=ctx.name),
+         "description": "Uses a real browser on {app}'s public developer pages: is signup self-serve, is a credit card or paid plan needed, where app creation starts, whether the console sits behind a login; takes screenshots.".format(app=ctx.name),
          "system_prompt": prompt(PORTAL), "tools": [p_browse],
-         "response_format": ToolStrategy(PortalFindings),  # each browse can take 90s, so cap them
-         "middleware": [RETRY, ModelCallLimitMiddleware(run_limit=6), ToolCallLimitMiddleware(tool_name="browse", run_limit=3)]},
+         "response_format": ToolStrategy(PortalFindings),  # each browse launches a browser, so cap them
+         "middleware": [*resilience(), ModelCallLimitMiddleware(run_limit=6), ToolCallLimitMiddleware(tool_name="browse", run_limit=3)]},
+        # Replaces deepagents' built-in "general-purpose" helper, which the lead sometimes calls for a follow-up despite the
+        # prompt. The built-in one had no retry/fallback, so one rate limit there failed the whole run (seen on Shopify).
+        {"name": "general-purpose", "model": model,
+         "description": "Answers one specific follow-up question about {app} from official docs (find a missing URL, step or rule).".format(app=ctx.name),
+         "system_prompt": about + FOLLOW_UP.format(app=ctx.name) + RULES + BUDGET, "tools": [f_search, f_read],
+         "middleware": [*resilience(), ModelCallLimitMiddleware(run_limit=8)]},
     ]
     return create_deep_agent(model=model, system_prompt=prompt(LEAD), subagents=subagents,
                              response_format=ToolStrategy(GuideDraft),
-                             middleware=[RETRY, ModelCallLimitMiddleware(run_limit=8)], name="oauth-guide")
+                             middleware=[*resilience(), ModelCallLimitMiddleware(run_limit=8)], name="oauth-guide")
+
+
+# ---------- semantic check: a second, independent reading of every cited page ----------
+
+class Verdict(BaseModel):
+    i: int = Field(description="The claim's number")
+    support: Literal["supported", "partial", "unsupported"]
+    quote: str = Field("", description="The shortest exact passage copied from the page that backs the claim (max 200 characters); empty if unsupported")
+
+
+class Verdicts(BaseModel):
+    verdicts: list[Verdict]
+
+
+JUDGE = """You check a developer guide against its sources. Below is the text of one web page and numbered claims that cite it.
+For each claim decide, using ONLY this page text (not what you know):
+- supported: the page states the claim, including every number, name and condition in it;
+- partial: the core fact is on the page but a detail (a number, label, condition or qualifier) is not;
+- unsupported: the page does not say it, or says something different.
+For supported and partial, copy the shortest exact passage from the page that backs it, character for character.
+
+PAGE ({url}):
+\"\"\"
+{page}
+\"\"\"
+
+CLAIMS:
+{claims}"""
+
+
+async def semantic_check(guide: GuideDraft, seen: dict[str, str], line) -> tuple[int, int]:
+    """Judge every sourced claim against the page text the agents actually read. Unsupported claims become uncertain.
+    Returns (claims judged, claims downgraded). A page we have no text for (or a failed call) is left as it was."""
+    if os.environ.get("SEMANTIC_CHECK", "1") == "0":
+        return 0, 0
+    pages = {norm(u): t for u, t in seen.items() if t and t.strip()}
+    try:
+        make = lambda m: ChatGoogleGenerativeAI(model=m, max_retries=2, temperature=0).with_structured_output(Verdicts)
+        judge = make(MODEL).with_fallbacks([make(m) for m in FALLBACK_MODELS]) if FALLBACK_MODELS else make(MODEL)
+    except Exception as e:  # never lose a finished guide over the second check
+        line(f"Semantic check skipped ({type(e).__name__})", "uncertain")
+        return 0, 0
+    sem = asyncio.Semaphore(4)
+
+    async def one(url: str, group: list[Claim]) -> tuple[int, int]:
+        page = pages.get(url)
+        if not page:
+            return 0, 0
+        listing = "\n".join(f"{i}. {(c.label + ': ') if c.label else ''}{c.text}" for i, c in enumerate(group))
+        async with sem:
+            try:
+                out = await judge.ainvoke(JUDGE.format(url=url, page=page[:PAGE_CHARS], claims=listing))
+            except Exception:
+                return 0, 0
+        return len(group), apply_verdicts(group, [v.model_dump() for v in out.verdicts], page)
+
+    results = await asyncio.gather(*(one(u, g) for u, g in sourced_by_page(guide).items()))
+    judged, down = sum(r[0] for r in results), sum(r[1] for r in results)
+    line(f"Semantic check: re-read {judged} sourced claim(s) against their pages, {down} not supported → uncertain")
+    return judged, down
