@@ -35,6 +35,21 @@ T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates
 T.env.filters["domain"] = lambda u: urlparse(u).netloc.removeprefix("www.")
 # agents write commands as `hs project upload`; show them as code (escaped first, so nothing else becomes HTML)
 T.env.filters["ticks"] = lambda s: Markup(re.sub(r"`([^`\n]{1,120})`", r"<code>\1</code>", str(escape(s))))
+
+
+def weeks(label: str | None) -> float | None:
+    """The longest wait a time label states, in weeks ("2-3 weeks" -> 3, "Same day" -> 0), for the library's
+    time-to-launch bars. None when the label states no time we can read."""
+    s = (label or "").lower()
+    per = {"minute": 1 / 10080, "hour": 1 / 168, "day": 1 / 7, "week": 1.0, "month": 4.3}
+    # in "2-3 weeks" only the upper bound sits next to its unit, so the longest wait is what this finds
+    found = [float(n) * per[u] for n, u in re.findall(r"(\d+(?:\.\d+)?)\s*(?:business |working )?(minute|hour|day|week|month)s?", s)]
+    if found:
+        return max(found)
+    return 0.0 if re.search(r"immediate|same day|instant|\bnow\b", s) else None
+
+
+T.env.filters["weeks"] = weeks
 AUDITED = {"linear", "slack", "hubspot", "gmail", "pipedrive"}  # checked claim by claim, see VERIFICATION.md
 T.env.globals.update(verdict=verdict, claims=claims, audited=AUDITED, R=readiness)
 DAILY_CAP = int(os.environ.get("DAILY_CAP", "30"))

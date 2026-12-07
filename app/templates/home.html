@@ -1,72 +1,252 @@
 {% extends "base.html" %}
+{% import "ui.html" as ui %}
 {% block head %}
 <style>
-.hero { margin: 8px 0 30px; }
-.hero h1 { max-width: 19ch; font-size: clamp(32px, 5vw, 46px); }
-.lede { font-size: 17.5px; color: var(--ink-2); max-width: 60ch; margin: 0 0 22px; }
-form.ask { display: flex; gap: 10px; max-width: 700px; }
-form.ask input { flex: 1; min-width: 0; font: 17px "Public Sans", sans-serif; padding: 13px 16px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--card); color: var(--ink); }
-.try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; margin-top: 12px; font-size: 14px; color: var(--ink-3); }
-.try form { display: inline; }
-.try button { font: 600 14px "Public Sans", sans-serif; color: var(--sourced); background: none; border: 0; padding: 2px 6px; cursor: pointer; border-radius: 6px; }
-.try button:hover { background: var(--sourced-bg); }
-.running { margin: 16px 0 0; padding: 10px 14px; background: var(--sourced-bg); border-radius: 10px; font-size: 14.5px; max-width: 700px; }
-.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 0 0 34px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.how div { font-size: 14px; color: var(--ink-2); }
-.how b { display: block; color: var(--ink); font-size: 15px; margin-bottom: 2px; }
-.libhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.libhead .legend { line-height: 1.5; }
-a.row { display: grid; grid-template-columns: 220px 150px 130px 150px minmax(0, 1fr); gap: 14px; align-items: center;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 8px; color: inherit; text-decoration: none; }
-a.row:hover { border-color: var(--ink-3); }
-.app { display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 15.5px; min-width: 0; }
-.app img { width: 26px; height: 26px; border-radius: 6px; }
-.t b { display: block; font-size: 15.5px; } .t span { color: var(--ink-3); font-size: 12.5px; }
-.row .level { font-size: 15.5px; }
-.row .none { color: var(--ink-3); font-size: 13.5px; }
-.empty { padding: 26px; text-align: center; color: var(--ink-3); }
-@media (max-width: 900px) {
-  a.row { grid-template-columns: 1fr 1fr; gap: 10px 14px; } .row .app, .row .level, .row .warn, .row .none { grid-column: 1 / -1; }
-  .how { grid-template-columns: 1fr; gap: 10px; }
+/* ---------- hero ---------- */
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 48px; align-items: center; padding: 28px 0 56px; }
+.hero h1 { max-width: 15ch; margin: 16px 0 16px; }
+.hero h1 em { font-style: normal; color: var(--accent); }
+.lede { font-size: 17.5px; line-height: 1.6; color: var(--ink-2); max-width: 52ch; }
+.ask { margin-top: 28px; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 14px;
+  padding: 6px 6px 6px 16px; box-shadow: var(--shadow-md); max-width: 620px; transition: border-color .15s, box-shadow .15s; }
+.ask:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-md); }
+.ask > .i { color: var(--ink-3); width: 20px; height: 20px; }
+.ask input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 500 16.5px var(--sans); padding: 10px 4px; }
+.ask input::placeholder { color: var(--ink-3); font-weight: 400; }
+.ask kbd { margin-right: 4px; }
+.ask .btn { --h: 44px; padding: 0 18px; }
+.try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--ink-3); }
+.try form { display: contents; }
+.try button { font: 500 13px var(--sans); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; transition: border-color .15s, color .15s; }
+.try button:hover { color: var(--accent); border-color: var(--accent-line); }
+.notice { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; padding: 12px 14px; border-radius: var(--r-md); font-size: 14px; max-width: 620px; border: 1px solid; }
+.notice .i { margin-top: 2px; }
+.notice.warn { background: var(--uncertain-bg); border-color: var(--uncertain-line); color: var(--ink); } .notice.warn .i { color: var(--uncertain); }
+.notice.live { background: var(--accent-soft); border-color: var(--accent-line); } .notice.live .i { color: var(--accent); }
+
+/* time-to-launch chart */
+.chart { padding: 22px 22px 18px; }
+.chart header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+.chart h2 { font-size: 16px; }
+.chart .sub { font-size: 13px; color: var(--ink-3); margin-bottom: 16px; }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.bars li a { display: grid; grid-template-columns: 112px minmax(0, 1fr) 122px; gap: 12px; align-items: center; text-decoration: none; color: var(--ink); padding: 3px 6px; margin: 0 -6px; border-radius: 8px; }
+.bars li a:hover { background: var(--surface-2); }
+.bars .nm { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .nm .logo { width: 20px; height: 20px; border-radius: 5px; font-size: 10px; }
+.track { height: 10px; border-radius: 6px; background: var(--surface-2); position: relative; overflow: hidden; }
+.track i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; min-width: 6px; }
+.track i.easy { background: var(--tested); } .track i.medium { background: var(--uncertain); } .track i.hard { background: var(--hard); }
+.bars .v { font: 500 12.5px var(--mono); color: var(--ink-2); text-align: right; white-space: nowrap; }
+.axis { display: grid; grid-template-columns: 112px minmax(0, 1fr) 122px; gap: 12px; margin-top: 10px; font: 11.5px var(--mono); color: var(--ink-3); }
+.axis span:nth-child(2) { display: flex; justify-content: space-between; border-top: 1px dashed var(--line-2); padding-top: 6px; }
+.chart .legend { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.chart .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+/* ---------- library ---------- */
+section.lib { scroll-margin-top: 80px; }
+.libhead { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px 24px; flex-wrap: wrap; margin-bottom: 16px; }
+.libhead h2 { font-size: 26px; letter-spacing: -0.03em; }
+.libhead p { color: var(--ink-3); font-size: 14px; margin-top: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filter { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 220px; box-shadow: var(--shadow-sm); }
+.filter:focus-within { border-color: var(--accent); }
+.filter .i { color: var(--ink-3); }
+.filter input { border: 0; outline: 0; background: transparent; font: 14px var(--sans); color: var(--ink); min-width: 0; flex: 1; }
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.seg span { display: block; padding: 6px 11px; border-radius: 7px; font-size: 13px; font-weight: 550; color: var(--ink-3); cursor: pointer; transition: background .15s, color .15s; }
+.seg input:checked + span { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.select { height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 500 13.5px var(--sans); padding: 0 32px 0 12px; cursor: pointer; box-shadow: var(--shadow-sm);
+  appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 16px, calc(100% - 11px) 16px; background-size: 5px 5px; background-repeat: no-repeat; }
+
+.table { overflow: hidden; }
+.thead, a.row { display: grid; grid-template-columns: minmax(180px, 1.3fr) 120px 130px 150px minmax(0, 1.8fr) 20px; gap: 16px; align-items: center; padding: 0 20px; }
+.thead { height: 40px; font: 600 11.5px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+a.row { min-height: 72px; padding-block: 12px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); transition: background .12s; }
+a.row:last-child { border-bottom: 0; }
+a.row[hidden] { display: none; }
+a.row:hover { background: var(--surface-2); }
+a.row:hover .go { color: var(--accent); transform: translateX(2px); }
+.app { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.app b { font-weight: 600; font-size: 15.5px; letter-spacing: -0.01em; }
+.app .badge { margin-left: 2px; }
+.tm b { display: block; font-weight: 600; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.tm span { display: none; color: var(--ink-3); font-size: 12px; }
+.none { color: var(--ink-3); font-size: 13.5px; display: inline-flex; gap: 6px; align-items: center; }
+.none .i { color: var(--tested); }
+.go { color: var(--ink-3); transition: transform .15s, color .15s; }
+.nomatch { padding: 40px 20px; text-align: center; color: var(--ink-2); display: grid; gap: 14px; justify-items: center; }
+.nomatch[hidden] { display: none; }
+
+/* ---------- how it works ---------- */
+section.how { margin-top: 72px; scroll-margin-top: 80px; }
+section.how > h2 { font-size: 26px; letter-spacing: -0.03em; margin-bottom: 6px; }
+section.how > p { color: var(--ink-3); margin-bottom: 22px; }
+.steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.steps3 .card { padding: 22px; display: grid; gap: 10px; align-content: start; }
+.steps3 .ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); }
+.steps3 .n { font: 500 12px var(--mono); color: var(--ink-3); }
+.steps3 p { color: var(--ink-2); font-size: 14.5px; }
+.tags3 { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.tag { border-radius: var(--r-md); padding: 16px 18px; border: 1px solid; display: grid; gap: 4px; }
+.tag b { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; }
+.tag p { font-size: 13.5px; color: var(--ink-2); }
+.tag.t { background: var(--tested-bg); border-color: var(--tested-line); } .tag.t b { color: var(--tested); }
+.tag.s { background: var(--sourced-bg); border-color: var(--sourced-line); } .tag.s b { color: var(--sourced); }
+.tag.u { background: var(--uncertain-bg); border-color: var(--uncertain-line); } .tag.u b { color: var(--uncertain); }
+
+@media (max-width: 1080px) {
+  .thead, a.row { grid-template-columns: minmax(160px, 1.2fr) 110px 120px 130px minmax(0, 1.4fr) 16px; gap: 12px; padding-inline: 16px; }
 }
-@media (max-width: 560px) { form.ask { flex-direction: column; } }
+@media (max-width: 980px) {
+  .hero { grid-template-columns: 1fr; gap: 32px; padding-bottom: 40px; }
+  .thead { display: none; }
+  a.row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; padding: 16px; align-items: end; }
+  a.row .diff-cell::before { content: "Difficulty"; display: block; color: var(--ink-3); font-size: 12px; margin-bottom: 4px; }
+  a.row .app { grid-column: 1 / -1; } a.row .warn-cell { grid-column: 1 / -1; } a.row .go { display: none; }
+  .tm span { display: block; margin-bottom: 2px; }
+  .steps3, .tags3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .ask { flex-wrap: wrap; padding: 6px; } .ask > .i, .ask kbd { display: none; } .ask input { padding: 10px; flex-basis: 100%; } .ask .btn { width: 100%; }
+  .bars li a, .axis { grid-template-columns: 88px minmax(0, 1fr) 96px; gap: 8px; }
+  .bars .v { font-size: 11px; white-space: normal; line-height: 1.25; }
+  a.row { gap: 12px 10px; } .tm b { font-size: 13.5px; } a.row .level { font-size: 14px; } a.row .meter i { width: 10px; }
+  .controls { width: 100%; } .filter { flex: 1 1 100%; min-width: 0; } .seg { flex: 1; } .seg label { flex: 1; text-align: center; }
+  .libhead h2, section.how > h2 { font-size: 22px; }
+}
 </style>
 {% endblock %}
 {% block main %}
+{% set timed = [] %}
+{% for g in guides %}{% set w = g.launch_time.label|weeks %}{% if w is not none %}{% set _ = timed.append({"g": g, "w": w}) %}{% endif %}{% endfor %}
+{% set top = (timed|map(attribute="w")|max) if timed else 1 %}
+{% set top = top if top and top > 0 else 1 %}
+
 <section class="hero">
-  <h1>Know what it takes to get your OAuth app approved</h1>
-  <p class="lede">How hard it is, how long it takes, what can block approval, and which steps an agent can do for you.
-    Researched live by agents, with every claim marked tested, sourced or uncertain.</p>
-  <form class="ask" method="post" action="/generate">
-    <input name="app" required maxlength="80" placeholder="App name or website, e.g. pipedrive.com" aria-label="App name or website">
-    <button class="btn" type="submit">Research this app</button>
-  </form>
-  {% if try_apps %}<div class="try">Try one we haven't researched:
-    {% for a in try_apps %}<form method="post" action="/generate"><input type="hidden" name="app" value="{{ a }}"><button type="submit">{{ a }}</button></form>{% endfor %}
-  </div>{% endif %}
-  {% if missing %}<p class="running" style="background:var(--uncertain-bg)">Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</p>{% endif %}
-  {% if active %}<p class="running">Agents are researching <strong>{{ active }}</strong> right now. <a href="/live/{{ active_slug }}">Watch live</a></p>{% endif %}
+  <div>
+    <span class="chip accent">{{ ui.icon("sparkle", "sm") }} Live agent research · {{ guides|length }} apps in the library</span>
+    <h1>Know what it takes to get your OAuth app <em>approved</em></h1>
+    <p class="lede">How hard it is, how long until any customer can connect, what can block approval, and which steps an agent can do for you. Every claim is marked tested, sourced or uncertain.</p>
+    <form class="ask" method="post" action="/generate" data-busy="Starting…" role="search">
+      {{ ui.icon("search") }}
+      <label class="sr-only" for="app-input">App name or website</label>
+      <input id="app-input" name="app" required maxlength="80" placeholder="Any app or website, e.g. pipedrive.com" autocomplete="off">
+      <kbd title="Press / to search">/</kbd>
+      <button class="btn accent" type="submit"><span class="lbl">Research</span>{{ ui.icon("arrow-right") }}</button>
+    </form>
+    {% if try_apps %}<div class="try"><span>Not researched yet:</span>
+      {% for a in try_apps %}<form method="post" action="/generate" data-busy="…"><input type="hidden" name="app" value="{{ a }}"><button type="submit"><span class="lbl">{{ a }}</span></button></form>{% endfor %}
+    </div>{% endif %}
+    {% if missing %}<div class="notice warn" role="note">{{ ui.icon("alert") }}<div>Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</div></div>{% endif %}
+    {% if active %}<div class="notice live" role="status">{{ ui.icon("bot") }}<div>Agents are researching <strong>{{ active }}</strong> right now. <a href="/live/{{ active_slug }}">Watch live</a></div></div>{% endif %}
+  </div>
+
+  {% if timed %}
+  <div class="card chart" aria-labelledby="chart-title">
+    <header><div><h2 id="chart-title">Time until any customer can connect</h2></div><span class="eyebrow">weeks</span></header>
+    <p class="sub">With your own OAuth app, including the provider's review. Longest stated wait.</p>
+    <ul class="bars">
+      {% for t in timed|sort(attribute="w") %}
+      <li><a href="/guides/{{ t.g.slug }}" aria-label="{{ t.g.app_name }}: {{ t.g.launch_time.label }}">
+        <span class="nm">{{ ui.logo(t.g, "sm") }}{{ t.g.app_name }}</span>
+        <span class="track"><i class="{{ t.g.difficulty }}" style="width: {{ [100 * t.w / top, 2]|max }}%"></i></span>
+        <span class="v">{{ t.g.launch_time.label|truncate(22, True, "…") }}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    <div class="axis" aria-hidden="true"><span></span><span><span>0</span><span>{{ (top / 2)|round(1)|string|replace(".0", "") }}</span><span>{{ top|round(1)|string|replace(".0", "") }} wk</span></span><span></span></div>
+    <div class="legend"><span><i style="background:var(--tested)"></i>Easy</span><span><i style="background:var(--uncertain)"></i>Medium</span><span><i style="background:var(--hard)"></i>Hard</span></div>
+  </div>
+  {% endif %}
 </section>
 
-<section class="how" aria-label="How it works">
-  <div><b>1. Agents research it</b>Three specialists read the provider's docs and open its developer pages in a real browser, in parallel.</div>
-  <div><b>2. Code checks the evidence</b>A claim whose source the agents didn't actually read is downgraded to uncertain.</div>
-  <div><b>3. You get a shareable guide</b>In 3 to 5 minutes: difficulty, time, steps, approval and pitfalls, with a link to share.</div>
+<section class="lib" id="library" aria-labelledby="lib-title">
+  <div class="libhead">
+    <div><h2 id="lib-title">Library</h2><p><span id="count">{{ guides|length }}</span> guides · <span class="badge">{{ ui.icon("shield", "sm") }} Audited</span> = checked claim by claim against its sources</p></div>
+    <div class="controls">
+      <label class="filter">{{ ui.icon("search") }}<span class="sr-only">Filter the library</span><input id="q" type="search" placeholder="Filter apps" autocomplete="off"></label>
+      <div class="seg" role="radiogroup" aria-label="Difficulty">
+        {% for v, l in [("all", "All"), ("easy", "Easy"), ("medium", "Medium"), ("hard", "Hard")] %}
+        <label><input type="radio" name="diff" value="{{ v }}" {{ "checked" if v == "all" }}><span>{{ l }}</span></label>
+        {% endfor %}
+      </div>
+      <label><span class="sr-only">Sort</span><select class="select" id="sort">
+        <option value="order">Easiest first</option><option value="weeks">Fastest to launch</option><option value="name">A to Z</option>
+      </select></label>
+    </div>
+  </div>
+
+  <div class="card table">
+    <div class="thead" aria-hidden="true"><span>App</span><span>Difficulty</span><span>Working for you</span><span>Any customer</span><span>Watch out for</span><span></span></div>
+    <div id="rows">
+    {% for g in guides %}
+    {% set w = g.launch_time.label|weeks %}
+    <a class="row" href="/guides/{{ g.slug }}" data-name="{{ g.app_name|lower }} {{ g.slug }}" data-diff="{{ g.difficulty }}" data-order="{{ loop.index0 }}" data-weeks="{{ w if w is not none else 999 }}">
+      <span class="app">{{ ui.logo(g, "md") }}<b>{{ g.app_name }}</b>{% if g.slug in audited %}<span class="badge" title="Checked claim by claim">{{ ui.icon("shield", "sm") }} Audited</span>{% endif %}</span>
+      <span class="diff-cell">{{ ui.meter(g.difficulty) }}</span>
+      <span class="tm"><span>Working for you</span><b>{{ g.dev_time.label or "—" }}</b></span>
+      <span class="tm"><span>Any customer</span><b>{{ g.launch_time.label or "—" }}</b></span>
+      <span class="warn-cell">{% if g.flags %}<span class="chips">{% for f in g.flags[:3] %}<span class="chip block">{{ f }}</span>{% endfor %}</span>{% else %}<span class="none">{{ ui.icon("check") }} Nothing major</span>{% endif %}</span>
+      <span class="go">{{ ui.icon("arrow-right") }}</span>
+    </a>
+    {% endfor %}
+    </div>
+    <div class="nomatch" id="nomatch" hidden>
+      <p>No guide matches <b id="nomatch-q"></b> yet.</p>
+      <form method="post" action="/generate" data-busy="Starting…"><input type="hidden" name="app" id="nomatch-app"><button class="btn accent sm" type="submit">{{ ui.icon("bot") }}<span class="lbl">Research it live</span></button></form>
+    </div>
+    {% if not guides %}<div class="nomatch"><p>No guides yet. Research an app above to create the first one.</p></div>{% endif %}
+  </div>
 </section>
 
-<div class="libhead"><h2>Library</h2>
-  <span class="legend"><span class="badge">Audited</span> checked claim by claim against its sources; the rest were generated live by visitors</span></div>
-{% for g in guides %}
-{% set filled = {"easy": 1, "medium": 2, "hard": 3}[g.difficulty] %}
-<a class="row" href="/guides/{{ g.slug }}">
-  <span class="app">{% if g.logo %}<img src="{{ g.logo }}" alt="">{% endif %}{{ g.app_name }}{% if g.slug in audited %} <span class="badge">Audited</span>{% endif %}</span>
-  <span class="level {{ g.difficulty }}">{{ g.difficulty|capitalize }} <span class="meter" aria-hidden="true">{% for i in range(3) %}<i class="{{ 'on' if i < filled }}"></i>{% endfor %}</span></span>
-  <span class="t"><b>{{ g.dev_time.label or "—" }}</b><span>working for you</span></span>
-  <span class="t"><b>{{ g.launch_time.label or "—" }}</b><span>any customer</span></span>
-  {% if g.flags %}<span class="warn">{% for f in g.flags[:3] %}<span>{{ f }}</span>{% endfor %}</span>{% else %}<span class="none">Nothing major</span>{% endif %}
-</a>
-{% else %}
-<div class="card empty">No guides yet. Research an app above to create the first one.</div>
-{% endfor %}
+<section class="how" id="how" aria-labelledby="how-title">
+  <h2 id="how-title">How a guide is made</h2>
+  <p>About 3 to 5 minutes per app. You can watch every search and page the agents open.</p>
+  <div class="steps3">
+    <div class="card"><span class="ic">{{ ui.icon("bot", "lg") }}</span><span class="n">01</span><h3>Three agents research in parallel</h3><p>A setup researcher reads the docs, an approval researcher finds review rules, waits and install caps, and a portal explorer opens the developer pages in a real browser.</p></div>
+    <div class="card"><span class="ic">{{ ui.icon("shield", "lg") }}</span><span class="n">02</span><h3>Code checks the evidence</h3><p>A claim keeps "sourced" only if its page was read in this run and its numbers appear there. A second model must quote the page word for word.</p></div>
+    <div class="card"><span class="ic">{{ ui.icon("file", "lg") }}</span><span class="n">03</span><h3>You get a shareable guide</h3><p>Difficulty, time to launch, blockers, who does what, and exact steps. Plus Markdown, an <code>.env.example</code> and a trace of every source.</p></div>
+  </div>
+  <div class="tags3">
+    <div class="tag t"><b><span class="dot tested"></span>Tested</b><p>Seen by our own code or browser during research.</p></div>
+    <div class="tag s"><b><span class="dot sourced"></span>Sourced</b><p>Stated on the linked page, which the agents actually read.</p></div>
+    <div class="tag u"><b><span class="dot uncertain"></span>Uncertain</b><p>Not verified. Check it before you plan around it.</p></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const rows = [...document.querySelectorAll("#rows .row")], box = document.getElementById("rows");
+  const q = document.getElementById("q"), sort = document.getElementById("sort"), count = document.getElementById("count");
+  const nomatch = document.getElementById("nomatch");
+  function apply() {
+    const text = q.value.trim().toLowerCase(), diff = document.querySelector("input[name=diff]:checked").value;
+    const key = sort.value;
+    rows.sort((a, b) => key === "name" ? a.dataset.name.localeCompare(b.dataset.name)
+      : key === "weeks" ? (+a.dataset.weeks - +b.dataset.weeks) || (+a.dataset.order - +b.dataset.order)
+      : +a.dataset.order - +b.dataset.order).forEach(r => box.append(r));
+    let shown = 0;
+    rows.forEach(r => { const ok = (!text || r.dataset.name.includes(text)) && (diff === "all" || r.dataset.diff === diff); r.hidden = !ok; shown += ok; });
+    count.textContent = shown === rows.length ? rows.length : `${shown} of ${rows.length}`;
+    nomatch.hidden = shown > 0 || !rows.length;
+    if (!shown) { document.getElementById("nomatch-q").textContent = text ? `“${q.value.trim()}”` : "this filter";
+      document.getElementById("nomatch-app").value = q.value.trim(); nomatch.querySelector("form").hidden = !text; }
+  }
+  q.addEventListener("input", apply); sort.addEventListener("change", apply);
+  document.querySelectorAll("input[name=diff]").forEach(r => r.addEventListener("change", apply));
+  q.addEventListener("keydown", e => { if (e.key === "Escape") { q.value = ""; apply(); } });
+  /* "/" jumps to the research box, like most developer tools */
+  const ask = document.getElementById("app-input");
+  addEventListener("keydown", e => {
+    if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); ask.focus(); }
+  });
+})();
+</script>
 {% endblock %}
