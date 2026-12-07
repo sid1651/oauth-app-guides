@@ -37,6 +37,26 @@ def startup():
         logging.warning("Seeded the local library with %d audited guides from verification/", n)
     if missing_keys():
         logging.warning("Live research is off until these are set in .env: %s", ", ".join(missing_keys()))
+    elif not LIBRARY_ONLY:
+        asyncio.get_event_loop().create_task(check_models())
+
+
+async def check_models():
+    """Log whether the Gemini key works with each model a run may use (status and Google's message, never the key).
+    A bad key or an exhausted quota otherwise only shows up as a run that ends with no guide."""
+    from app.agent import FALLBACK_MODELS, MODEL
+    key = os.environ.get("GEMINI_API_KEY", "")
+    async with httpx.AsyncClient(timeout=30) as client:
+        for m in [MODEL, *FALLBACK_MODELS]:
+            try:
+                r = await client.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                                      headers={"x-goog-api-key": key}, json={"contents": [{"parts": [{"text": "ok"}]}]})
+                msg = "ok" if r.status_code == 200 else r.json().get("error", {}).get("message", "")[:140]
+                logging.warning("Model check %s: HTTP %s %s", m, r.status_code, msg)
+            except Exception as e:
+                logging.warning("Model check %s: %s", m, type(e).__name__)
+
+
 T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
 T.env.filters["domain"] = lambda u: urlparse(u).netloc.removeprefix("www.")
 # agents write commands as `hs project upload`; show them as code (escaped first, so nothing else becomes HTML)
