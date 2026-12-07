@@ -1,6 +1,6 @@
 # OAuth App Guides
 
-**Live demo:** https://oauth-app-guides-ten.vercel.app · **Source:** https://github.com/sid1651/oauth-app-guides
+**Live demo:** https://oauth-app-guides.onrender.com (free plan: the first visit after 15 idle minutes takes about a minute to wake up) · **Source:** https://github.com/sid1651/oauth-app-guides
 
 Before your AI agent's users can connect Gmail, Slack or HubSpot, you may need your own OAuth app with that provider, and sometimes its approval. This app tells you, for any provider, what that takes:
 
@@ -16,11 +16,13 @@ Type any app name and three agents research it live in 3 to 5 minutes: a setup r
 
 ## Try it
 
-1. Open the [live demo](https://oauth-app-guides-ten.vercel.app). The chart compares how long each provider takes to reach any customer.
+1. Open the [live demo](https://oauth-app-guides.onrender.com). The chart compares how long each provider takes to reach any customer.
 2. Open **Gmail** (hard: security assessment, 4 to 8 weeks), then **Linear** (easy: same day, no blockers).
 3. On a guide, tick a few steps, expand **Details**, and look at **Sources and gaps** to see what couldn't be verified.
 
-The hosted demo serves the guide library. Live research needs a long-running server, so run it locally or from the Docker image (below).
+4. Type any app name (try `Dropbox` or `zoom.us`) and watch three agents research it live; the guide opens when they finish, usually in under a minute.
+
+The hosted demo runs on Render's free plan (512 MB), so its portal explorer reads pages over plain HTTP instead of a headless Chrome: login walls, form fields and links still show, screenshots don't. Run the full image locally or on a 1 GB+ host for screenshots.
 
 ## Run it yourself
 
@@ -36,7 +38,7 @@ uv run uvicorn app.main:app --port 8080  # http://localhost:8080
 
 Without keys the library, guide pages, Markdown and `.env` downloads still work. Keys: [Gemini](https://aistudio.google.com/apikey), [Composio](https://platform.composio.dev) (Settings → API keys).
 
-**Deploy:** `vercel deploy --prod` serves the library (live research is switched off there, with a notice). For live research, deploy the included `Dockerfile` to any container host with the two keys as secrets, such as Cloud Run, Render or Fly.
+**Deploy:** the included `render.yaml` creates the free Render service (Blueprint → this repo → paste the two keys). `Dockerfile.light` (~200 MB at peak, no Chromium) fits 512 MB hosts; `Dockerfile` adds the headless browser and screenshots and needs about 1 GB. `vercel deploy --prod` serves the library only, since Vercel functions can't hold a 3 to 5 minute run.
 
 ## Key decisions
 
@@ -50,7 +52,8 @@ Without keys the library, guide pages, Markdown and `.env` downloads still work.
 ## Limitations
 
 - **Nothing behind a login is tested.** No app was submitted for review, so wait times are the providers' own estimates.
-- **The hosted demo can't run live research.** Vercel functions are short-lived; a run needs a 3 to 5 minute job, streamed progress and a ~300 MB browser. Use local or Docker.
+- **The hosted demo trades screenshots for memory.** Render's free 512 MB can't hold Chromium (it peaks near 1 GB), so the portal explorer reads raw HTML there. It also sleeps after 15 idle minutes.
+- **Gemini blocks some regions.** From Render's Singapore region every request failed with "User location is not supported"; the service runs in Oregon. The app logs a model check at startup so this shows up immediately.
 - **Quality depends on the Gemini key.** A free key allows about one guide a day and falls back to lighter models, so most claims end up uncertain. A billed key costs about $0.15 a guide.
 - **Blockers come from keyword rules** over the guide's claims. Every blocker shows the claims behind it, so you can judge.
 - **The semantic check is a model judging a model.** The verbatim-quote rule keeps "supported" honest, but it can still be wrong. The five audited guides predate it.

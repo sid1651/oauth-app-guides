@@ -42,7 +42,7 @@ Developers can't tell up front whether they face an hour or two months, or what 
 | Be clear about what was tested, what sources support, what's uncertain | Coloured tag on every claim; evidence bar; semantic check with verbatim quotes; "Sources and gaps" panel; research age + Regenerate | ✅ |
 | Demonstrate a few apps with different setup challenges | Linear (easy, no review) · Pipedrive / HubSpot / Slack (medium: review, install caps, throttling) · Gmail (hard: security assessment) · GitHub (easy) and Shopify (medium: Partner account, protected-data review), both generated live on 2026-12-06 | ✅ (GitHub and Shopify are thin on sources until regenerated with a billed key) |
 | Check a sample against real sources or setup attempts; show what was learned, corrected, unverifiable | [VERIFICATION.md](VERIFICATION.md): 143-claim audit, the fixes it drove, and the 2026-12-06 live re-test (browser tool retired, quota, semantic check results) | ✅ |
-| Link to the working experience | https://oauth-app-guides-ten.vercel.app (library; live research runs locally or from the Docker image, see §7) | ✅ |
+| Link to the working experience | https://oauth-app-guides.onrender.com (library and live research) | ✅ |
 | Source repository + README with setup, decisions, limitations | This repo; [README](README.md) | ✅ |
 | Keep credentials out | `.env` is gitignored; `.env.example` has blanks only; the agents never handle provider credentials | ✅ |
 
@@ -78,8 +78,8 @@ Developers can't tell up front whether they face an hour or two months, or what 
 
 ## 7. Links
 
-- **Working experience:** https://oauth-app-guides-ten.vercel.app
+- **Working experience:** https://oauth-app-guides.onrender.com
 - **Source repository:** https://github.com/sid1651/oauth-app-guides
 - **README** (setup, key decisions, limitations): [README.md](README.md)
 
-The hosted demo on Vercel serves the full guide library, including guide pages, Markdown, `.env.example` downloads and the audit report. Vercel functions are short-lived, so live research (a 3 to 5 minute job with streamed progress and a headless browser) is switched off there with a notice. It runs locally (`uv run uvicorn app.main:app`) or from the included `Dockerfile` on any container host, with `GEMINI_API_KEY` and `COMPOSIO_API_KEY` set.
+The demo runs on Render's free plan in Oregon, with live research on: type any app name and the agents research it in under a minute. Because the free plan has 512 MB, the portal explorer reads pages over plain HTTP instead of a headless Chrome (no screenshots); the full `Dockerfile` keeps the browser on a 1 GB+ host. The free plan sleeps after 15 idle minutes, so open the link once before reviewing.
