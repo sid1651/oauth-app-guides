@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 HF="uvx --from huggingface_hub hf"
 
-user=$($HF auth whoami --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
+user=$($HF auth whoami --format json | python3 -c 'import json,sys; d = json.load(sys.stdin); print(d.get("user") or d["name"])')
 space="${1:-$user/oauth-app-guides}"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
