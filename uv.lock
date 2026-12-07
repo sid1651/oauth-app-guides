@@ -1136,10 +1136,14 @@ dependencies = [
     { name = "jinja2" },
     { name = "langchain-google-genai" },
     { name = "langsmith" },
-    { name = "playwright" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
     { name = "uvicorn" },
+]
+
+[package.optional-dependencies]
+browser = [
+    { name = "playwright" },
 ]
 
 [package.metadata]
@@ -1152,11 +1156,12 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "langchain-google-genai", specifier = ">=4.4.2" },
     { name = "langsmith", specifier = ">=0.14.14" },
-    { name = "playwright", specifier = ">=1.65.3" },
+    { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.65.3" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
+provides-extras = ["browser"]
 
 [[package]]
 name = "openai"

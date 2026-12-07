@@ -18,6 +18,12 @@ from app.guide import claims, resolve, slugify, verdict
 
 app = FastAPI()
 NEEDED_KEYS = ("GEMINI_API_KEY", "COMPOSIO_API_KEY")
+# Vercel runs the app as short-lived serverless functions: fine for the library, but a live run needs one long-lived
+# process (a 3-5 minute background job, in-memory progress streamed over SSE, and a headless browser). So the Vercel
+# deployment is library-only; the Docker image runs everything. LIVE_ON_VERCEL=1 overrides this, at your own risk.
+LIBRARY_ONLY = bool(os.environ.get("VERCEL")) and not os.environ.get("LIVE_ON_VERCEL")
+if os.environ.get("VERCEL"):
+    pipeline.seed_library()  # /tmp starts empty on every cold start; the startup event isn't guaranteed to run there
 
 
 def missing_keys() -> list[str]:
@@ -70,7 +76,8 @@ def home(request: Request):
     guides = sorted(pipeline.list_guides(), key=lambda g: (ORDER[g.difficulty], g.app_name.lower()))
     have = {g.slug for g in guides}
     try_apps = [a for a in TRY if slugify(a) not in have][:3]
-    return page(request, "home.html", guides=guides, try_apps=try_apps, missing=missing_keys(),
+    return page(request, "home.html", guides=guides, try_apps=[] if LIBRARY_ONLY else try_apps, missing=missing_keys(),
+                library_only=LIBRARY_ONLY,
                 active=ACTIVE and RUNS.get(ACTIVE, {}).get("name"), active_slug=ACTIVE)
 
 
@@ -95,6 +102,12 @@ async def start(request: Request, app_input: str, force: bool):
     if not query or len(query) > 80 or not re.fullmatch(r"[\w .:/&+\-]+", query):
         return page(request, "message.html", 400, title="Try another name",
                     text="Enter an app name or website, up to 80 characters.")
+    if LIBRARY_ONLY:
+        return page(request, "message.html", 503, title="Live research is off on this deployment",
+                    text="This Vercel deployment serves the guide library only: a live run needs one long-running server "
+                         "(a 3-5 minute job, live progress and a headless browser). Run it locally or from the Docker image "
+                         "to research new apps.", link="https://github.com/sid1651/oauth-app-guides#run-it-yourself",
+                    link_text="How to run it")
     if missing_keys():
         return page(request, "message.html", 503, title="Live research is not set up",
                     text=f"Add {' and '.join(missing_keys())} to the .env file and restart the server. "

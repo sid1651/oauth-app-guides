@@ -42,7 +42,7 @@ Developers can't tell up front whether they face an hour or two months, or what 
 | Be clear about what was tested, what sources support, what's uncertain | Coloured tag on every claim; evidence bar; semantic check with verbatim quotes; "Sources and gaps" panel; research age + Regenerate | ✅ |
 | Demonstrate a few apps with different setup challenges | Linear (easy, no review) · Pipedrive / HubSpot / Slack (medium: review, install caps, throttling) · Gmail (hard: security assessment) · GitHub (easy) and Shopify (medium: Partner account, protected-data review), both generated live on 2026-12-06 | ✅ (GitHub and Shopify are thin on sources until regenerated with a billed key) |
 | Check a sample against real sources or setup attempts; show what was learned, corrected, unverifiable | [VERIFICATION.md](VERIFICATION.md): 143-claim audit, the fixes it drove, and the 2026-12-06 live re-test (browser tool retired, quota, semantic check results) | ✅ |
-| Link to the working experience | See §7 | ⏳ needs hosting |
+| Link to the working experience | https://oauth-app-guides-ten.vercel.app (library; live research runs locally or from the Docker image, see §7) | ✅ |
 | Source repository + README with setup, decisions, limitations | This repo; [README](README.md) | ✅ |
 | Keep credentials out | `.env` is gitignored; `.env.example` has blanks only; the agents never handle provider credentials | ✅ |
 
@@ -76,8 +76,10 @@ Developers can't tell up front whether they face an hour or two months, or what 
 - **Semantic check is a model judging a model.** The verbatim-quote rule keeps "supported" honest. The 5 library guides predate it and say so until regenerated.
 - **One live run at a time**, kept in memory. A restart during a run loses that run; saved guides are safe.
 
-## 7. Remaining steps to submit
+## 7. Links
 
-- [ ] Push this branch (`improvements`) to GitHub (or merge into `main`)
-- [ ] Host it with the included `Dockerfile` (bundles Playwright Chromium, `verification/`, and `VERIFICATION.md`) and billed `GEMINI_API_KEY` + `COMPOSIO_API_KEY` secrets
-- [ ] Optional: regenerate `live-github.json` and `live-shopify.json` with the billed Gemini key so the demo library starts with full-depth sourced claims
+- **Working experience:** https://oauth-app-guides-ten.vercel.app
+- **Source repository:** https://github.com/sid1651/oauth-app-guides
+- **README** (setup, key decisions, limitations): [README.md](README.md)
+
+The hosted demo on Vercel serves the full guide library, including guide pages, Markdown, `.env.example` downloads and the audit report. Vercel functions are short-lived, so live research (a 3 to 5 minute job with streamed progress and a headless browser) is switched off there with a notice. It runs locally (`uv run uvicorn app.main:app`) or from the included `Dockerfile` on any container host, with `GEMINI_API_KEY` and `COMPOSIO_API_KEY` set.

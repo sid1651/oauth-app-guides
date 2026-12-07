@@ -1,0 +1,9 @@
+.venv/
+.env*
+!.env.example
+data/
+out/
+docs/
+__pycache__/
+*.local.json
+Dockerfile

@@ -5,8 +5,6 @@ types, fills or submits anything, so it cannot sign up or log in."""
 import re
 from dataclasses import dataclass, field
 
-from playwright.async_api import async_playwright
-
 # links a developer starting out would follow
 LINK_WORDS = re.compile(r"sign ?up|register|log ?in|sign ?in|developer|create|new app|oauth|api|console|partner|pricing|"
                         r"marketplace|app store|build|docs|get started", re.I)
@@ -50,6 +48,7 @@ LINKS_JS = """() => [...document.querySelectorAll('a[href]')]
 
 async def view(url: str, timeout_ms: int = 30000) -> PageView:
     """Load one public page in headless Chromium and report what a visitor sees. Read-only."""
+    from playwright.async_api import async_playwright  # optional "browser" extra: the library-only Vercel build skips it
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
         try:

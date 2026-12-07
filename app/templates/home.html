@@ -142,7 +142,8 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
     {% if try_apps %}<div class="try"><span>Not researched yet:</span>
       {% for a in try_apps %}<form method="post" action="/generate" data-busy="…"><input type="hidden" name="app" value="{{ a }}"><button type="submit"><span class="lbl">{{ a }}</span></button></form>{% endfor %}
     </div>{% endif %}
-    {% if missing %}<div class="notice warn" role="note">{{ ui.icon("alert") }}<div>Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</div></div>{% endif %}
+    {% if library_only %}<div class="notice live" role="note">{{ ui.icon("book") }}<div>This hosted demo serves the guide library. Live research needs a long-running server, so it runs <a href="https://github.com/sid1651/oauth-app-guides#run-it-yourself">locally or from the Docker image</a>.</div></div>
+    {% elif missing %}<div class="notice warn" role="note">{{ ui.icon("alert") }}<div>Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</div></div>{% endif %}
     {% if active %}<div class="notice live" role="status">{{ ui.icon("bot") }}<div>Agents are researching <strong>{{ active }}</strong> right now. <a href="/live/{{ active_slug }}">Watch live</a></div></div>{% endif %}
   </div>
 

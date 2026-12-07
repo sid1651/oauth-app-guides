@@ -26,7 +26,8 @@ from app.guide import (BROKEN, PROBE_TEXT, UA, Claim, Entry, Guide, GuideDraft, 
 # Local mode lets anyone clone and run the app with no Google Cloud account; Cloud Run sets BUCKET.
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")
+# Vercel functions can only write to /tmp, so the library is seeded there on each cold start
+DATA_DIR = Path(os.environ.get("DATA_DIR") or ("/tmp/oauth-app-guides" if os.environ.get("VERCEL") else ROOT / "data"))
 _bucket = None
 
 
