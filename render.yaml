@@ -8,7 +8,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile.light
     plan: free
-    region: singapore
+    region: oregon        # Gemini rejects requests from some regions (Singapore: "User location is not supported")
     healthCheckPath: /health
     autoDeploy: true
     envVars:
