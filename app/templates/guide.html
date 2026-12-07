@@ -155,7 +155,7 @@ footer.meta2 { margin-top: 34px; color: var(--ink-3); font-size: 13.5px; }
   {% if ev.total %}<div class="evbar" role="img" aria-label="{{ ev.tested }} tested, {{ ev.sourced }} sourced, {{ ev.uncertain }} uncertain">
     <i class="tested" style="width:{{ 100 * ev.tested / ev.total }}%"></i><i class="sourced" style="width:{{ 100 * ev.sourced / ev.total }}%"></i><i class="uncertain" style="width:{{ 100 * ev.uncertain / ev.total }}%"></i></div>
   <p class="evtext">{{ ev.total }} claims: {{ ev.tested }} tested, {{ ev.sourced }} sourced, {{ ev.uncertain }} uncertain.
-    {% if ev.semantic %}Semantic check: {{ ev.support.supported }} found on the cited page, {{ ev.support.partial }} partly, {{ ev.support.unsupported }} not.{% else %}Semantic re-check not run on this version (it predates it); regenerate to add it.{% endif %}
+    {% if ev.semantic and not ev.judged %}Semantic check: ran, but no claim had a sourced page to re-read.{% elif ev.semantic %}Semantic check: {{ ev.support.supported }} found on the cited page, {{ ev.support.partial }} partly, {{ ev.support.unsupported }} not.{% else %}Semantic re-check not run on this version (it predates it); regenerate to add it.{% endif %}
     Last verified {{ fresh.date or "unknown" }}.</p>{% endif %}
 
   <div class="verdict"><b>Do you need your own app?</b> {{ verdict(c, g.app_name) }}

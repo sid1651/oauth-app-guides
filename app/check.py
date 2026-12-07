@@ -139,6 +139,14 @@ assert R.stages(lib["pipedrive"])[2]["time"] == "21 business days", R.stages(lib
 assert R.stages(gm)[2]["time"] == "Varies"  # "2-3 business days ... several weeks": no single number
 assert "GMAIL_CLIENT_ID=" in R.env_example(gm) and gm.composio["redirect_uri"] in R.env_example(gm)
 assert R.freshness(li, date(2027, 6, 1))["level"] == "stale" and R.freshness(li, date(2026, 11, 1))["level"] == "fresh"
+# semantic check status: an old guide with no verdicts "predates it"; a new one where the check ran with nothing to
+# judge (every claim uncertain) must not be shown as old; verdicts alone still count for guides saved before the flag
+assert not R.evidence_summary(li)["semantic"]
+ran_empty = R.evidence_summary(li.model_copy(update={"semantic_checked": True}))
+assert ran_empty["semantic"] and ran_empty["judged"] == 0, ran_empty
+judged = li.model_copy(deep=True)
+next(c for c in judged.approval if c.tag == "sourced").support = "partial"
+assert R.evidence_summary(judged)["semantic"] and R.evidence_summary(judged)["judged"] == 1
 for g in lib.values():  # every library guide renders on the web page and as Markdown
     T.get_template("guide.md").render(g=g)
     assert R.troubleshooting(g) and R.comparison(g)["rows"]

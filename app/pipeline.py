@@ -213,7 +213,7 @@ async def enforce_evidence(guide: Guide, ctx: Ctx, line) -> None:
     """The evidence gate, then a check of every cited link."""
     downgraded = gate(guide, ctx.seen, ctx.browsed, ctx.facts.get("redirect_uri", ""))
     line(f"Evidence check: {downgraded} claim(s) downgraded (source not read this run, or a number not on the cited page)")
-    await semantic_check(guide, ctx.seen, line)
+    guide.semantic_checked = await semantic_check(guide, ctx.seen, line) is not None
     async with httpx.AsyncClient() as client:
         urls = {c.source_url for c in claims(guide) if c.source_url} | {s.url for s in guide.steps if s.url}
         guide.links = await check_links(urls, client)

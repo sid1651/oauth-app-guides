@@ -73,6 +73,7 @@ class Guide(GuideDraft):
     model: str = ""
     seconds: int = 0
     trace_url: str = ""
+    semantic_checked: bool = False  # the semantic check ran on this version, even if it had no sourced claims to judge
 
 
 class SetupFindings(BaseModel):

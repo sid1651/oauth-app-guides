@@ -246,9 +246,12 @@ def freshness(g: Guide, today: date | None = None) -> dict:
 
 
 def evidence_summary(g: Guide) -> dict:
-    """Counts for the evidence bar: tags, plus the semantic check's verdicts when it ran."""
+    """Counts for the evidence bar: tags, plus the semantic check's verdicts when it ran. Guides saved before the
+    semantic_checked flag existed count as checked when they carry any verdict."""
     from app.guide import claims
     cs = list(claims(g))
     tags = {t: sum(c.tag == t for c in cs) for t in ("tested", "sourced", "uncertain")}
     support = {s: sum(c.support == s for c in cs) for s in ("supported", "partial", "unsupported")}
-    return {"total": len(cs), **tags, "support": support, "semantic": any(support.values())}
+    judged = sum(support.values())
+    return {"total": len(cs), **tags, "support": support, "judged": judged,
+            "semantic": bool(getattr(g, "semantic_checked", False) or judged)}

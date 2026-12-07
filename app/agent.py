@@ -268,18 +268,19 @@ CLAIMS:
 {claims}"""
 
 
-async def semantic_check(guide: GuideDraft, seen: dict[str, str], line) -> tuple[int, int]:
+async def semantic_check(guide: GuideDraft, seen: dict[str, str], line) -> tuple[int, int] | None:
     """Judge every sourced claim against the page text the agents actually read. Unsupported claims become uncertain.
-    Returns (claims judged, claims downgraded). A page we have no text for (or a failed call) is left as it was."""
+    Returns (claims judged, claims downgraded), or None when the check was skipped. A page we have no text for (or a
+    failed call) is left as it was."""
     if os.environ.get("SEMANTIC_CHECK", "1") == "0":
-        return 0, 0
+        return None
     pages = {norm(u): t for u, t in seen.items() if t and t.strip()}
     try:
         make = lambda m: ChatGoogleGenerativeAI(model=m, max_retries=2, temperature=0).with_structured_output(Verdicts)
         judge = make(MODEL).with_fallbacks([make(m) for m in FALLBACK_MODELS]) if FALLBACK_MODELS else make(MODEL)
     except Exception as e:  # never lose a finished guide over the second check
         line(f"Semantic check skipped ({type(e).__name__})", "uncertain")
-        return 0, 0
+        return None
     sem = asyncio.Semaphore(4)
 
     async def one(url: str, group: list[Claim]) -> tuple[int, int]:
