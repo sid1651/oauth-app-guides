@@ -13,6 +13,10 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")  # before app.agent reads MODEL
+# keys pasted into a hosting dashboard often carry a trailing newline or space, which makes every API call fail quietly
+for _k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "COMPOSIO_API_KEY", "LANGSMITH_API_KEY"):
+    if os.environ.get(_k) and os.environ[_k] != os.environ[_k].strip():
+        os.environ[_k] = os.environ[_k].strip()
 
 import httpx  # noqa: E402
 from langchain_core.tracers.langchain import wait_for_all_tracers  # noqa: E402
