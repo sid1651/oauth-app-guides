@@ -177,6 +177,10 @@ try:
                 env_res = client.get(f"/guides/{slug}/env")
                 assert env_res.status_code == 200 and "CLIENT_ID=" in env_res.text, slug
             assert client.get("/verification").status_code == 200
+            # the library-only (Vercel) deployment still opens saved guides by name or website, without API calls
+            for typed, slug in [("Gmail", "gmail"), ("GMAIL", "gmail"), ("gmail.com", "gmail"), ("https://mail.google.com/", "gmail"),
+                                ("https://www.slack.com/apps", "slack"), ("app.hubspot.com", "hubspot"), ("Zoom", ""), ("zoom.us", "")]:
+                assert M.library_match(typed) == slug, (typed, M.library_match(typed))
             assert client.get("/health").text == "ok"
             for shot in Path("verification/shots").glob("*/*.png"):
                 res = client.get(f"/files/shots/{shot.parent.name}/{shot.name}")

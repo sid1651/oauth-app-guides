@@ -4,7 +4,7 @@
 <style>
 /* ---------- hero ---------- */
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 48px; align-items: center; padding: 28px 0 56px; }
-.hero h1 { max-width: 15ch; margin: 16px 0 16px; }
+.hero h1 { max-width: 15ch; margin: 0 0 16px; }
 .hero h1 em { font-style: normal; color: var(--accent); }
 .lede { font-size: 17.5px; line-height: 1.6; color: var(--ink-2); max-width: 52ch; }
 .ask { margin-top: 28px; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 14px;
@@ -37,7 +37,7 @@
 .track { height: 10px; border-radius: 6px; background: var(--surface-2); position: relative; overflow: hidden; }
 .track i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; min-width: 6px; }
 .track i.easy { background: var(--tested); } .track i.medium { background: var(--uncertain); } .track i.hard { background: var(--hard); }
-.bars .v { font: 500 12.5px var(--mono); color: var(--ink-2); text-align: right; white-space: nowrap; }
+.bars .v { font: 500 12.5px/1.25 var(--mono); color: var(--ink-2); text-align: right; }
 .axis { display: grid; grid-template-columns: 112px minmax(0, 1fr) 122px; gap: 12px; margin-top: 10px; font: 11.5px var(--mono); color: var(--ink-3); }
 .axis span:nth-child(2) { display: flex; justify-content: space-between; border-top: 1px dashed var(--line-2); padding-top: 6px; }
 .chart .legend { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -91,13 +91,6 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
 .steps3 .ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); }
 .steps3 .n { font: 500 12px var(--mono); color: var(--ink-3); }
 .steps3 p { color: var(--ink-2); font-size: 14.5px; }
-.tags3 { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.tag { border-radius: var(--r-md); padding: 16px 18px; border: 1px solid; display: grid; gap: 4px; }
-.tag b { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; }
-.tag p { font-size: 13.5px; color: var(--ink-2); }
-.tag.t { background: var(--tested-bg); border-color: var(--tested-line); } .tag.t b { color: var(--tested); }
-.tag.s { background: var(--sourced-bg); border-color: var(--sourced-line); } .tag.s b { color: var(--sourced); }
-.tag.u { background: var(--uncertain-bg); border-color: var(--uncertain-line); } .tag.u b { color: var(--uncertain); }
 
 @media (max-width: 1080px) {
   .thead, a.row { grid-template-columns: minmax(160px, 1.2fr) 110px 120px 130px minmax(0, 1.4fr) 16px; gap: 12px; padding-inline: 16px; }
@@ -109,7 +102,7 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
   a.row .diff-cell::before { content: "Difficulty"; display: block; color: var(--ink-3); font-size: 12px; margin-bottom: 4px; }
   a.row .app { grid-column: 1 / -1; } a.row .warn-cell { grid-column: 1 / -1; } a.row .go { display: none; }
   .tm span { display: block; margin-bottom: 2px; }
-  .steps3, .tags3 { grid-template-columns: 1fr; }
+  .steps3 { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
   .ask { flex-wrap: wrap; padding: 6px; } .ask > .i, .ask kbd { display: none; } .ask input { padding: 10px; flex-basis: 100%; } .ask .btn { width: 100%; }
@@ -129,7 +122,6 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
 
 <section class="hero">
   <div>
-    <span class="chip accent">{{ ui.icon("sparkle", "sm") }} Live agent research · {{ guides|length }} apps in the library</span>
     <h1>Know what it takes to get your OAuth app <em>approved</em></h1>
     <p class="lede">How hard it is, how long until any customer can connect, what can block approval, and which steps an agent can do for you. Every claim is marked tested, sourced or uncertain.</p>
     <form class="ask" method="post" action="/generate" data-busy="Starting…" role="search">
@@ -142,8 +134,7 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
     {% if try_apps %}<div class="try"><span>Not researched yet:</span>
       {% for a in try_apps %}<form method="post" action="/generate" data-busy="…"><input type="hidden" name="app" value="{{ a }}"><button type="submit"><span class="lbl">{{ a }}</span></button></form>{% endfor %}
     </div>{% endif %}
-    {% if library_only %}<div class="notice live" role="note">{{ ui.icon("book") }}<div>This hosted demo serves the guide library. Live research needs a long-running server, so it runs <a href="https://github.com/sid1651/oauth-app-guides#run-it-yourself">locally or from the Docker image</a>.</div></div>
-    {% elif missing %}<div class="notice warn" role="note">{{ ui.icon("alert") }}<div>Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</div></div>{% endif %}
+    {% if missing and not library_only %}<div class="notice warn" role="note">{{ ui.icon("alert") }}<div>Live research is off on this server: add <code>{{ missing|join("</code> and <code>")|safe }}</code> to <code>.env</code> and restart. The library below works without them.</div></div>{% endif %}
     {% if active %}<div class="notice live" role="status">{{ ui.icon("bot") }}<div>Agents are researching <strong>{{ active }}</strong> right now. <a href="/live/{{ active_slug }}">Watch live</a></div></div>{% endif %}
   </div>
 
@@ -199,7 +190,8 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
     </div>
     <div class="nomatch" id="nomatch" hidden>
       <p>No guide matches <b id="nomatch-q"></b> yet.</p>
-      <form method="post" action="/generate" data-busy="Starting…"><input type="hidden" name="app" id="nomatch-app"><button class="btn accent sm" type="submit">{{ ui.icon("bot") }}<span class="lbl">Research it live</span></button></form>
+      {% if library_only %}<p class="muted">This hosted demo can't research new apps. <a href="https://github.com/sid1651/oauth-app-guides#run-it-yourself">Run it locally</a> to research it in 3 to 5 minutes.</p>
+      {% else %}<form method="post" action="/generate" data-busy="Starting…"><input type="hidden" name="app" id="nomatch-app"><button class="btn accent sm" type="submit">{{ ui.icon("bot") }}<span class="lbl">Research it live</span></button></form>{% endif %}
     </div>
     {% if not guides %}<div class="nomatch"><p>No guides yet. Research an app above to create the first one.</p></div>{% endif %}
   </div>
@@ -212,11 +204,6 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
     <div class="card"><span class="ic">{{ ui.icon("bot", "lg") }}</span><span class="n">01</span><h3>Three agents research in parallel</h3><p>A setup researcher reads the docs, an approval researcher finds review rules, waits and install caps, and a portal explorer opens the developer pages in a real browser.</p></div>
     <div class="card"><span class="ic">{{ ui.icon("shield", "lg") }}</span><span class="n">02</span><h3>Code checks the evidence</h3><p>A claim keeps "sourced" only if its page was read in this run and its numbers appear there. A second model must quote the page word for word.</p></div>
     <div class="card"><span class="ic">{{ ui.icon("file", "lg") }}</span><span class="n">03</span><h3>You get a shareable guide</h3><p>Difficulty, time to launch, blockers, who does what, and exact steps. Plus Markdown, an <code>.env.example</code> and a trace of every source.</p></div>
-  </div>
-  <div class="tags3">
-    <div class="tag t"><b><span class="dot tested"></span>Tested</b><p>Seen by our own code or browser during research.</p></div>
-    <div class="tag s"><b><span class="dot sourced"></span>Sourced</b><p>Stated on the linked page, which the agents actually read.</p></div>
-    <div class="tag u"><b><span class="dot uncertain"></span>Uncertain</b><p>Not verified. Check it before you plan around it.</p></div>
   </div>
 </section>
 {% endblock %}
@@ -238,7 +225,8 @@ section.how > p { color: var(--ink-3); margin-bottom: 22px; }
     count.textContent = shown === rows.length ? rows.length : `${shown} of ${rows.length}`;
     nomatch.hidden = shown > 0 || !rows.length;
     if (!shown) { document.getElementById("nomatch-q").textContent = text ? `“${q.value.trim()}”` : "this filter";
-      document.getElementById("nomatch-app").value = q.value.trim(); nomatch.querySelector("form").hidden = !text; }
+      const app = document.getElementById("nomatch-app"), form = nomatch.querySelector("form");
+      if (app) app.value = q.value.trim(); if (form) form.hidden = !text; }
   }
   q.addEventListener("input", apply); sort.addEventListener("change", apply);
   document.querySelectorAll("input[name=diff]").forEach(r => r.addEventListener("change", apply));

@@ -82,7 +82,7 @@ def home(request: Request):
 
 
 @app.post("/generate")
-async def generate(request: Request, app_input: str = Form(alias="app")):
+async def generate(request: Request, app_input: str = Form("", alias="app")):
     """Start a live run, unless the input is bad, the guide already exists, a run is going, or today's cap is used up."""
     return await start(request, app_input, force=False)
 
@@ -96,6 +96,17 @@ async def regenerate(request: Request, slug: str):
     return await start(request, g.app_name if g.composio else (g.website or g.app_name), force=True)
 
 
+def library_match(query: str) -> str:
+    """The slug of a saved guide that a typed name or website refers to, without any API call: the name itself, or the
+    site's main word ("gmail.com" -> gmail, "https://www.slack.com/apps" -> slack, "mail.google.com" -> gmail)."""
+    host = (urlparse(query if "://" in query else f"https://{query}").hostname or "").removeprefix("www.") if "." in query else ""
+    words = [w for w in host.split(".")[:-1] if w not in {"app", "api", "developers", "developer", "docs", "com", "co"}]
+    candidates = [slugify(query), *(slugify(w) for w in words), *(slugify(a + b) for a, b in zip(words, words[1:]))]
+    if {"mail", "google"} <= set(words):
+        candidates.append("gmail")
+    return next((c for c in candidates if c and pipeline.load_guide(c)), "")
+
+
 async def start(request: Request, app_input: str, force: bool):
     global ACTIVE
     query = app_input.strip()
@@ -103,11 +114,13 @@ async def start(request: Request, app_input: str, force: bool):
         return page(request, "message.html", 400, title="Try another name",
                     text="Enter an app name or website, up to 80 characters.")
     if LIBRARY_ONLY:
+        if slug := library_match(query):  # "Gmail", "gmail.com" or "https://mail.google.com" still open the saved guide
+            return RedirectResponse(f"/guides/{slug}", 303)
         return page(request, "message.html", 503, title="Live research is off on this deployment",
-                    text="This Vercel deployment serves the guide library only: a live run needs one long-running server "
-                         "(a 3-5 minute job, live progress and a headless browser). Run it locally or from the Docker image "
-                         "to research new apps.", link="https://github.com/sid1651/oauth-app-guides#run-it-yourself",
-                    link_text="How to run it")
+                    text=f"There's no guide for {query} in this hosted library yet, and this Vercel deployment can't research "
+                         "new apps: a live run needs one long-running server (a 3-5 minute job, live progress and a headless "
+                         "browser). Run it locally or from the Docker image to research it.",
+                    link="https://github.com/sid1651/oauth-app-guides#run-it-yourself", link_text="How to run it")
     if missing_keys():
         return page(request, "message.html", 503, title="Live research is not set up",
                     text=f"Add {' and '.join(missing_keys())} to the .env file and restart the server. "
@@ -186,7 +199,9 @@ def guide(request: Request, name: str):
     md = name.endswith(".md")
     g = pipeline.load_guide(slugify(name.removesuffix(".md")))
     if not g:
-        return page(request, "message.html", 404, title="Guide not found", text="Generate it from the home page.")
+        text = ("This hosted demo only has the guides in its library. Pick one there, or run the app locally to research "
+                "a new one." if LIBRARY_ONLY else "Research it from the home page to create it.")
+        return page(request, "message.html", 404, title="Guide not found", text=text)
     if md:
         return PlainTextResponse(T.get_template("guide.md").render(g=g), media_type="text/markdown; charset=utf-8")
     return page(request, "guide.html", g=g)
