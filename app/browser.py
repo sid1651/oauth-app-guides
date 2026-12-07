@@ -50,7 +50,9 @@ async def view(url: str, timeout_ms: int = 30000) -> PageView:
     """Load one public page in headless Chromium and report what a visitor sees. Read-only."""
     from playwright.async_api import async_playwright  # optional "browser" extra: the library-only Vercel build skips it
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        # container-friendly: Docker's /dev/shm is only 64 MB, and small hosts (512 MB) have no room for extra processes
+        browser = await p.chromium.launch(headless=True, args=["--disable-dev-shm-usage", "--disable-gpu", "--no-zygote",
+                                                               "--disable-extensions", "--renderer-process-limit=1"])
         try:
             page = await browser.new_page(viewport={"width": 1280, "height": 900},
                                           user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "

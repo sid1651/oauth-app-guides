@@ -1,0 +1,18 @@
+# Render Blueprint: the full app (library + live research) as one long-running Docker service.
+# Render asks for the two API keys when you create the Blueprint; they are never stored in this repo.
+services:
+  - type: web
+    name: oauth-app-guides
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: standard        # 2 GB: a live run peaks around 620 MB, so the 512 MB free/starter plans crash mid-run
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false       # Render prompts for the value
+      - key: COMPOSIO_API_KEY
+        sync: false
+      - key: DAILY_CAP
+        value: "30"
