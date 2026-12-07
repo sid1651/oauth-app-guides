@@ -2,8 +2,16 @@
 
 Safety is enforced in code, not in the prompt: this module only loads a URL and reads what is on screen. It never clicks,
 types, fills or submits anything, so it cannot sign up or log in."""
+import importlib.util
+import os
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from urllib.parse import urljoin
+
+import httpx
+
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 oauth-guide-bot"
 
 # links a developer starting out would follow
 LINK_WORDS = re.compile(r"sign ?up|register|log ?in|sign ?in|developer|create|new app|oauth|api|console|partner|pricing|"
@@ -46,8 +54,78 @@ LINKS_JS = """() => [...document.querySelectorAll('a[href]')]
   .filter(l => l.text && l.url.startsWith('http'))"""
 
 
+def light_mode() -> bool:
+    """BROWSER_MODE=light, or no playwright installed: read pages over plain HTTP instead of Chromium. Chromium and its
+    driver peak near 1 GB, so small hosts (Render's free 512 MB) can only run live research this way."""
+    if os.environ.get("BROWSER_MODE", "").lower() == "light":
+        return True
+    return importlib.util.find_spec("playwright") is None
+
+
+class _Page(HTMLParser):
+    """Title, visible-ish text, form inputs and links of an HTML page, without running its JavaScript."""
+    SKIP = {"script", "style", "noscript", "template", "svg", "head"}
+
+    def __init__(self, base: str):
+        super().__init__(convert_charrefs=True)
+        self.base, self.title, self.text, self.fields, self.links = base, "", [], [], []
+        self._skip, self._in_title, self._link = 0, False, None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in self.SKIP:
+            self._skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in ("input", "select", "textarea"):
+            kind = (a.get("type") or tag).lower()
+            if kind not in ("hidden", "submit", "button", "image", "reset"):
+                label = a.get("aria-label") or a.get("placeholder") or a.get("name") or a.get("id") or ""
+                self.fields.append(f"{label.strip()[:60]} ({kind})")
+        elif tag == "a" and a.get("href"):
+            self._link = {"text": a.get("aria-label") or "", "url": urljoin(self.base, a["href"])}
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        elif tag == "title":
+            self._in_title = False
+        elif tag == "a" and self._link:
+            self._link["text"] = re.sub(r"\s+", " ", self._link["text"]).strip()[:80]
+            if self._link["text"] and self._link["url"].startswith("http"):
+                self.links.append(self._link)
+            self._link = None
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip and data.strip():
+            self.text.append(data.strip())
+            if self._link is not None:
+                self._link["text"] += " " + data
+
+
+async def view_light(url: str, timeout_ms: int = 30000) -> PageView:
+    """The same report as view(), from the page's HTML: redirects (so login walls still show), title, text, form
+    fields and links. No screenshot, and nothing that only appears after JavaScript runs. Read-only: one GET."""
+    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout_ms / 1000, headers={"User-Agent": UA}) as client:
+        r = await client.get(url)
+    p = _Page(str(r.url))
+    if "html" in r.headers.get("content-type", "html"):
+        p.feed(r.text[:2_000_000])
+    seen, links = set(), []
+    for l in p.links:
+        if LINK_WORDS.search(l["text"] + " " + l["url"]) and l["url"] not in seen:
+            seen.add(l["url"])
+            links.append(l)
+    return PageView(requested=url, final_url=str(r.url), status=r.status_code, title=re.sub(r"\s+", " ", p.title).strip(),
+                    text="\n".join(p.text), fields=p.fields[:20], links=links)
+
+
 async def view(url: str, timeout_ms: int = 30000) -> PageView:
     """Load one public page in headless Chromium and report what a visitor sees. Read-only."""
+    if light_mode():
+        return await view_light(url, timeout_ms)
     from playwright.async_api import async_playwright  # optional "browser" extra: the library-only Vercel build skips it
     async with async_playwright() as p:
         # container-friendly: Docker's /dev/shm is only 64 MB, and small hosts (512 MB) have no room for extra processes

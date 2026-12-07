@@ -1,11 +1,13 @@
-# Render Blueprint: the full app (library + live research) as one long-running Docker service.
+# Render Blueprint: the full app (library + live research) on Render's free plan.
+# Dockerfile.light leaves out Chromium (it peaks near 1 GB), so a live run peaks around 200 MB and fits in 512 MB;
+# the portal explorer reads pages over plain HTTP instead (no screenshots). On a 1 GB+ plan, use ./Dockerfile instead.
 # Render asks for the two API keys when you create the Blueprint; they are never stored in this repo.
 services:
   - type: web
     name: oauth-app-guides
     runtime: docker
-    dockerfilePath: ./Dockerfile
-    plan: standard        # 2 GB: a live run peaks around 620 MB, so the 512 MB free/starter plans crash mid-run
+    dockerfilePath: ./Dockerfile.light
+    plan: free
     region: singapore
     healthCheckPath: /health
     autoDeploy: true

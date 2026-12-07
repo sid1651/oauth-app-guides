@@ -151,6 +151,16 @@ for g in lib.values():  # every library guide renders on the web page and as Mar
     T.get_template("guide.md").render(g=g)
     assert R.troubleshooting(g) and R.comparison(g)["rows"]
 
+# light browser mode (small hosts): login walls, fields and links come from the HTML alone
+from app.browser import LINK_WORDS, _Page  # noqa: E402
+lp = _Page("https://x.dev/start")
+lp.feed('<html><head><title>Sign in</title><script>var a=1</script></head><body><h1>Welcome</h1>'
+        '<input name="email" type="email"><input type="password" aria-label="Password"><input type="hidden" name="csrf">'
+        '<a href="/signup">Create account</a><a href="https://x.dev/docs/oauth">OAuth docs</a></body></html>')
+assert lp.title == "Sign in" and "var a" not in " ".join(lp.text) and "Welcome" in lp.text
+assert lp.fields == ["email (email)", "Password (password)"], lp.fields
+assert {"text": "Create account", "url": "https://x.dev/signup"} in lp.links and all(LINK_WORDS.search(l["text"] + l["url"]) for l in lp.links)
+
 # live-generated guides + full FastAPI app routes in isolated local storage
 import os  # noqa: E402
 import tempfile  # noqa: E402

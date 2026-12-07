@@ -1,0 +1,18 @@
+# The full app (library + live research) for small hosts such as Render's free plan (512 MB).
+# Chromium and its driver peak near 1 GB, so this image leaves them out: the portal explorer reads pages over plain
+# HTTP (BROWSER_MODE=light: redirects, login walls, form fields and links, but no screenshots). Use ./Dockerfile when
+# the host has 1 GB or more.
+FROM python:3.13-slim
+COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
+WORKDIR /srv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY app ./app
+COPY verification ./verification
+COPY VERIFICATION.md ./
+RUN useradd -m -u 1000 app && mkdir -p /srv/data && chown -R app /srv/data
+USER app
+# MALLOC_ARENA_MAX keeps glibc from growing a memory arena per thread, which matters at 512 MB
+ENV PATH="/srv/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HOME=/home/app BROWSER_MODE=light MALLOC_ARENA_MAX=2
+EXPOSE 8080
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
